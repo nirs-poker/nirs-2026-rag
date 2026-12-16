@@ -2,6 +2,10 @@ export interface StylePreferences {
   prefix: string
   verbosity: 'normal' | 'brief' | 'detailed'
   simple: boolean
+  repeat_word?: string
+  repeat_every?: number
+  banned_words?: string[]
+  preferences?: string
 }
 
 export interface HistoryMessage {
