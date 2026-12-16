@@ -1,6 +1,6 @@
 {
   "project": "Покерный тренер (НИРС 2026)",
-  "updated": "2026-11-20",
+  "updated": "2026-12-17",
   "statuses": {
     "actual": "актуален",
     "draft": "первая версия, описывает план",
@@ -37,6 +37,8 @@
     { "path": "docs/Service/verification.md", "section": "Service", "purpose": "Протокол проверок V-*", "status": "actual" },
 
     { "path": "docs/Archive/Updates/UPD-001-dialogue-context/README.md", "section": "Archive", "purpose": "Проверенный пакет контекста диалога и настроек стиля, REQ-026", "status": "actual" },
+
+    { "path": "docs/Archive/Updates/UPD-004-mysql-users-chats/README.md", "section": "Archive", "purpose": "Пользователи и история в MySQL, REQ-029, индексы и миграции", "status": "actual" },
 
     { "path": "code/server/README.md", "section": "code", "purpose": "RAG по теории: корпус, BM25, Groq-клиент, CLI и локальный сервер", "status": "actual" },
     { "path": "code/tests/README.md", "section": "code", "purpose": "Автотесты и benchmark КТ2", "status": "actual" }

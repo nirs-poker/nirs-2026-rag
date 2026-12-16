@@ -32,13 +32,15 @@ RUN useradd --create-home app \
     && /opt/python/bin/python3 -m venv /home/app/poker-trainer-venv \
     && mkdir -p /app/public /app/tmp /run/httpd \
     && chown -R app:app /home/app /app
-ENV PATH="/opt/python/bin:${PATH}" POKER_APP_ROOT=/app
+ENV PATH="/home/app/poker-trainer-venv/bin:/opt/python/bin:${PATH}" POKER_APP_ROOT=/app
 WORKDIR /app
+COPY --chown=app:app code/server/requirements.txt code/server/requirements.txt
+RUN python3 -m pip install --no-cache-dir -r code/server/requirements.txt
 COPY --chown=app:app code/server/ code/server/
 COPY --chown=app:app passenger_wsgi.py ./
 COPY --chown=app:app code/ports.json code/ports.json
 COPY --from=frontend --chown=app:app /build/dist/ code/client/dist/
 COPY docker/httpd.conf /etc/httpd/conf.d/poker.conf
 EXPOSE 80
-HEALTHCHECK --interval=15s --timeout=5s --start-period=30s CMD curl -fsS http://127.0.0.1/api/health || exit 1
+HEALTHCHECK --interval=15s --timeout=5s --start-period=30s CMD curl -fsS http://127.0.0.1/api/ready || exit 1
 CMD ["/usr/sbin/httpd", "-DFOREGROUND"]

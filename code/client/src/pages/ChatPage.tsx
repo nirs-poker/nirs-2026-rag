@@ -4,9 +4,11 @@ import { ChatFeed } from '../components/ChatFeed'
 import { Composer } from '../components/Composer'
 import { HandTable } from '../components/HandTable'
 import { TableSetup } from '../components/TableSetup'
+import { http, sessionVersion } from '../api/http'
+import { useAuth } from '../Auth'
 import type { Chat } from '../modules/chatTypes'
-import { loadChatView, saveChatView } from '../modules/sessionStorage'
-import { deleteChat, leaveHand, openChat, openNewDraft, renameChat, selectHand, setDraft, setHandOpen, setStep } from '../slices/chatsSlice'
+import { loadChatView, saveChatView, savedChatId } from '../modules/sessionStorage'
+import { appendChatList, hydrateChat, loadChatList, prependMessages, deleteChat, leaveHand, openChat, openNewDraft, renameChat, selectHand, setDraft, setHandOpen, setStep } from '../slices/chatsSlice'
 import { sendChatQuestion } from '../slices/trainerSlice'
 import { useAppDispatch, useAppSelector } from '../store'
 import '../../css/chat.css'
@@ -28,6 +30,18 @@ function ChatView({ chat, isNew, openVersion, onDraft }: {
   const messageId = request?.messageId
   const feed = useRef<HTMLDivElement>(null)
   const table = useRef<HTMLElement>(null)
+  const [olderError, setOlderError] = useState('')
+  const [olderLoading, setOlderLoading] = useState(false)
+  async function older() {
+    if (!chat.messagesCursor || olderLoading) return
+    setOlderLoading(true); setOlderError('')
+    const version = sessionVersion()
+    try {
+      const page = await http<Chat>(`/api/chats/${chat.id}/messages?before=${encodeURIComponent(chat.messagesCursor)}`)
+      if (version === sessionVersion()) dispatch(prependMessages({ id: chat.id, messages: page.messages, cursor: page.messagesCursor ?? null }))
+    } catch (e) { setOlderError(e instanceof Error ? e.message : 'История не загружена.') }
+    finally { setOlderLoading(false) }
+  }
   const hand = chat.hands.find(hand => hand.id === chat.selectedHandId)
 
   useEffect(() => {
@@ -123,8 +137,11 @@ function ChatView({ chat, isNew, openVersion, onDraft }: {
                 onGoToHand={goToHandEnd}
               />
             : <div style={{ minHeight: setupMinHeight }}><TableSetup showEmptyTable={chat.hands.length > 0 || initialView?.setupOpen === true} /></div>}
+          {chat.messagesCursor && <button disabled={olderLoading} onClick={() => void older()}>Более ранние сообщения</button>}
+          {olderError && <p role="alert">{olderError}</p>}
           <ChatFeed
             chat={chat}
+            onRetry={message => void dispatch(sendChatQuestion({ chatId: chat.id, handId: null, text: message.text, newChat: false, retryId: message.id }))}
             onSelect={chooseHand}
             onToggle={(id, open) => dispatch(setHandOpen({ chatId: chat.id, handId: id, open }))}
           />
@@ -133,7 +150,7 @@ function ChatView({ chat, isNew, openVersion, onDraft }: {
       <Composer
         draft={chat.draft}
         status={request?.status || ''}
-        pending={Boolean(request?.pending)}
+        pending={Boolean(request?.pending) || chat.id === 'demo'}
         returnVisible={Boolean(hand && returnVisible)}
         onLeaveHand={hand ? exitHand : undefined}
         onDraft={onDraft}
@@ -152,6 +169,7 @@ function createChatDraft(): Chat {
 }
 
 export default function ChatPage() {
+  const auth = useAuth()
   const dispatch = useAppDispatch()
   const { chats, activeChatId } = useAppSelector(state => state.workspace)
   const [newChat, setNewChat] = useState<Chat | null>(() => activeChatId === null ? createChatDraft() : null)
@@ -160,6 +178,39 @@ export default function ChatPage() {
   const draft = draftSaved ? null : newChat
   const chat = draft ?? chats.find(chat => chat.id === activeChatId)
   const [storageError, setStorageError] = useState(false)
+  const [networkError, setNetworkError] = useState('')
+  const [chatCursor, setChatCursor] = useState<string | null>(null)
+  const [loadingPage, setLoadingPage] = useState(false)
+  useEffect(() => {
+    let active = true
+    http<{ items: Chat[]; nextCursor: string | null }>('/api/chats').then(async page => {
+      if (!active) return
+      dispatch(loadChatList(page.items)); setChatCursor(page.nextCursor)
+      const saved = savedChatId()
+      if (saved) {
+        if (saved !== 'demo') {
+          const loaded = await http<Chat>(`/api/chats/${saved}`)
+          if (!active) return
+          dispatch(hydrateChat(loaded))
+        }
+        if (active) { dispatch(openChat(saved)); setNewChat(null) }
+      }
+    }).catch(e => { if (active) setNetworkError(e.message) })
+    return () => { active = false }
+  }, [auth.user?.id, dispatch])
+  async function remote(action: () => Promise<void>) {
+    setNetworkError('')
+    try { await action() } catch (e) { setNetworkError(e instanceof Error ? e.message : 'Не удалось сохранить изменение.') }
+  }
+  async function moreChats() {
+    if (!chatCursor || loadingPage) return
+    setLoadingPage(true)
+    try { await remote(async () => {
+      const version = sessionVersion()
+      const page = await http<{ items: Chat[]; nextCursor: string | null }>(`/api/chats?before=${encodeURIComponent(chatCursor)}`)
+      if (version === sessionVersion()) { dispatch(appendChatList(page.items)); setChatCursor(page.nextCursor) }
+    }) } finally { setLoadingPage(false) }
+  }
 
   useEffect(() => {
     if (draftSaved) setNewChat(null)
@@ -183,15 +234,25 @@ export default function ChatPage() {
           }}
           onOpen={id => {
             setNewChat(null)
-            dispatch(openChat(id))
-            setOpenVersion(version => version + 1)
+            void remote(async () => {
+              const version = sessionVersion()
+              if (id !== 'demo') {
+                const loaded = await http<Chat>(`/api/chats/${id}`)
+                if (version !== sessionVersion()) return
+                dispatch(hydrateChat(loaded))
+              }
+              dispatch(openChat(id)); setOpenVersion(version => version + 1)
+            })
           }}
           onRename={(id, title) => {
             const value = window.prompt('Название чата', title)
-            if (value?.trim()) dispatch(renameChat({ id, title: value.trim().slice(0, 120) }))
+            if (value?.trim()) void remote(async () => {
+              await http(`/api/chats/${id}`, 'PATCH', { title: value.trim().slice(0, 120) })
+              dispatch(renameChat({ id, title: value.trim().slice(0, 120) }))
+            })
           }}
           onDelete={id => {
-            if (window.confirm('Удалить чат со всеми сообщениями и раздачами?')) dispatch(deleteChat(id))
+            if (window.confirm('Удалить чат со всеми сообщениями и раздачами?')) void remote(async () => { await http(`/api/chats/${id}`, 'DELETE'); dispatch(deleteChat(id)) })
           }}
         />
         {chat ? (
@@ -207,6 +268,8 @@ export default function ChatPage() {
           />
         ) : <main className="main"><header className="topbar"><h2>Чаты</h2></header></main>}
       </div>
+      {chatCursor && <button disabled={loadingPage} onClick={() => void moreChats()}>Ещё чаты</button>}
+      {networkError && <p role="alert">{networkError}</p>}
       {storageError && <p className="storage-error" role="alert">Не удалось сохранить изменения в этой вкладке.</p>}
     </>
   )

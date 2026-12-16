@@ -8,7 +8,7 @@ code/
   client/                      - чат на React и TypeScript
     frontend.html              - точка входа Vite для чата на TypeScript
     src/                       - React-компоненты, страницы и состояние чатов
-      api/                     - клиент и типы POST /api/ask
+      api/                     - HTTP-клиент, CSRF, типы; Auth.tsx — cookie-сессия
       slices/                  - Redux-состояние чатов и отправки вопросов
     css/
       common.css               - общее: шрифт заголовков, цвета, переменные стола, полосы прокрутки
@@ -33,6 +33,12 @@ code/
     .htaccess                   - запрет HTTP-доступа к исходникам в `code/`
     corpus/documents.jsonl      - подготовленные фрагменты корпуса
     corpus/clarifications.json  - воспроизводимые уточнения конспектов D08/D30
+    auth.py                    - scrypt, cookie-сессии, CSRF и лимит входов
+    storage.py                 - PyMySQL, транзакции, миграции, страницы истории
+    service.py                 - общий API пользователей и чатов
+    manage.py                  - CLI migrate / cleanup
+    migrations/                - версионные SQL-файлы
+    requirements.txt           - зависимости сервера и wheels для деплоя
   tests/                        - автотесты и benchmark КТ2
     test_kt2.py                 - BM25, RAG, конфигурация Groq
     test_theory_answers.py      - расчёты, формат, другие суммы и безопасный возврат в RAG
@@ -68,6 +74,8 @@ code/
     prompts.py                 - шаблоны промптов
   tests/
     test_*.py                  - автотесты
+    test_database.py           - интеграционные тесты в отдельной *_test БД
+    check_db_indexes.py        - EXPLAIN ANALYZE на 10k чатов / 100k сообщений
     benchmark/
       theory.jsonl             - вопросы по теории
       hands.jsonl              - набор раздач

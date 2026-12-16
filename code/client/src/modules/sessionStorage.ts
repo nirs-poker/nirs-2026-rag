@@ -3,7 +3,13 @@ import { demoWorkspace } from './demo'
 import { demoIntro, demoTitle, hand1Messages, hand2Messages } from './demoMessages'
 
 const key = 'poker-trainer:workspace:v1'
-const viewKey = 'poker-trainer:chat-view:v1'
+let userId = ''
+export function setStorageUser(id: string) { userId = id }
+function viewKey() { return `poker-trainer:chat-view:v1:${userId}` }
+export function clearChatView() { try { window.sessionStorage.removeItem(viewKey()) } catch { /* Optional storage. */ } }
+export function savedChatId(): string | null {
+  try { return JSON.parse(window.sessionStorage.getItem(viewKey()) || 'null')?.chatId ?? null } catch { return null }
+}
 
 interface ChatViewSnapshot {
   chatId: string | null
@@ -16,7 +22,7 @@ export function loadChatView(chatId: string | null): ChatViewSnapshot | null {
   const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined
   if (navigation?.type !== 'reload') return null
   try {
-    const raw = window.sessionStorage.getItem(viewKey)
+    const raw = window.sessionStorage.getItem(viewKey())
     const view = raw ? JSON.parse(raw) as ChatViewSnapshot : null
     return view?.chatId === chatId && Number.isFinite(view.scrollTop) ? view : null
   } catch {
@@ -26,7 +32,7 @@ export function loadChatView(chatId: string | null): ChatViewSnapshot | null {
 
 export function saveChatView(view: ChatViewSnapshot) {
   try {
-    window.sessionStorage.setItem(viewKey, JSON.stringify(view))
+    window.sessionStorage.setItem(viewKey(), JSON.stringify(view))
   } catch {
     // Scroll restoration is optional if storage is unavailable.
   }
