@@ -176,7 +176,7 @@ jobs:
           ssh -i "$HOME/.ssh/deploy_key" -p "$DEPLOY_PORT" \
             -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
-            "$target" "touch '$DEPLOY_PATH/.restart-app'"
+            "$target" "mkdir -p '$DEPLOY_PATH/tmp' && touch '$DEPLOY_PATH/tmp/restart.txt' '$DEPLOY_PATH/.restart-app'"
           curl --fail --show-error --silent --location \
             --retry 12 --retry-delay 5 --retry-all-errors \
             "$DEPLOY_URL/api/ready"
