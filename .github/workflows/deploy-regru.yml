@@ -75,6 +75,10 @@ jobs:
             -r code/server/requirements.txt -d build/package/wheelhouse
           mkdir -p build/package/code
           cp -R code/server build/package/code/server
+          for split in preflop postflop; do
+            mkdir -p build/package/data/pokerbench/$split
+            cp data/pokerbench/$split/*_train_*.csv build/package/data/pokerbench/$split/
+          done
           cp code/ports.json build/package/code/ports.json
           cp code/.htaccess build/package/code/.htaccess
           mkdir -p build/package/wheelhouse

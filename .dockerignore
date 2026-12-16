@@ -4,7 +4,11 @@
 **/node_modules
 **/__pycache__
 **/dist
-data
+data/**
+!data/pokerbench/
+!data/pokerbench/preflop/
+!data/pokerbench/postflop/
+!data/pokerbench/*/*_train_*.csv
 docker/certs
 *.pem
 *.crt
