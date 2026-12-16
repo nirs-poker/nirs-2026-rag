@@ -11,6 +11,7 @@ from urllib.request import Request, urlopen
 from conversation import DEFAULT_STYLE, missing_game_evidence, contextual_query, decorate, resolve_followup, style_request, validate_style
 from retrieval import TOP_K
 from theory_answers import grounded_answer
+from pokerbench import analyse
 
 REFUSAL = "В документах нет сведений, чтобы ответить на этот вопрос."
 SYSTEM = """Ты учебный помощник по техасскому холдему. Отвечай по-русски,
@@ -213,6 +214,9 @@ class RAG:
 
         # Нормализуем начало обычного слова, сохраняя регистр карт и сокращений.
         question = re.sub(r"^[А-ЯЁ](?=[а-яё])", lambda m: m.group().lower(), question.strip())
+        situation_result = analyse(question, history)
+        if situation_result is not None:
+            return finish(situation_result)
         question = resolve_followup(question, history)
         hits = self.index.search(contextual_query(question, history), k)
         retrieved = [{"id": hit.document.id, "score": round(hit.score, 6)} for hit in hits]

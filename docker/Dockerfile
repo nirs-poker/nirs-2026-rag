@@ -37,6 +37,8 @@ WORKDIR /app
 COPY --chown=app:app code/server/requirements.txt code/server/requirements.txt
 RUN python3 -m pip install --no-cache-dir -r code/server/requirements.txt
 COPY --chown=app:app code/server/ code/server/
+COPY --chown=app:app data/pokerbench/preflop/*_train_*.csv data/pokerbench/preflop/
+COPY --chown=app:app data/pokerbench/postflop/*_train_*.csv data/pokerbench/postflop/
 COPY --chown=app:app passenger_wsgi.py ./
 COPY --chown=app:app code/ports.json code/ports.json
 COPY --from=frontend --chown=app:app /build/dist/ code/client/dist/
