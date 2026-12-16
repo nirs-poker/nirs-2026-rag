@@ -6,8 +6,9 @@ import os
 from pathlib import Path
 from urllib.parse import unquote
 
-from conversation import conversation_options
-from rag import LLM, ModelError, RAG
+from service import Service
+from storage import Database
+from rag import LLM, RAG
 from retrieval import BM25, load_chat_corpus
 
 ROOT = Path(os.environ.get("POKER_APP_ROOT", Path(__file__).resolve().parents[2])).resolve()
@@ -20,7 +21,7 @@ def load_environment(path=ROOT / ".env"):
     if not path.is_file():
         return
     allowed = {"GROQ_API_KEY", "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL",
-               "LLM_PROVIDER", "GIGACHAT_CREDENTIALS", "GIGACHAT_SCOPE", "GIGACHAT_CA_BUNDLE"}
+               "LLM_PROVIDER", "GIGACHAT_CREDENTIALS", "GIGACHAT_SCOPE", "GIGACHAT_CA_BUNDLE", "DB_HOST", "DB_PORT", "DB_USER", "DB_PASSWORD", "DB_NAME", "DB_SSL_CA", "SESSION_COOKIE_SECURE", "APP_ORIGINS"}
     for line in path.read_text(encoding="utf-8").splitlines():
         name, separator, value = line.strip().partition("=")
         name = name.strip()
@@ -47,10 +48,10 @@ def _response(start_response, status, body=b"", content_type="text/plain; charse
     return [b"" if head else body]
 
 
-def _json(start_response, status, payload, head=False):
+def _json(start_response, status, payload, head=False, headers=()):
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     return _response(start_response, status, body, "application/json; charset=utf-8",
-                     (("Cache-Control", "no-store"),), head=head)
+                     (("Cache-Control", "no-store"), *headers), head=head)
 
 
 def _static_file(path, start_response, head=False):
@@ -78,31 +79,23 @@ def application(environ, start_response):
 
     if method in ("GET", "HEAD") and path == "/api/health":
         return _json(start_response, "200 OK", {"status": "ok"}, head=method == "HEAD")
-    if path.startswith("/api/") and method != "POST":
-        return _json(start_response, "404 Not Found", {"status": "error", "error": "Маршрут не найден."})
-    if method == "POST" and path not in ("/ask", "/api/ask"):
-        return _json(start_response, "404 Not Found", {"status": "error", "error": "Маршрут не найден."})
-    if method == "POST":
-        if environ.get("CONTENT_TYPE", "").split(";", 1)[0].strip().lower() != "application/json":
-            return _json(start_response, "415 Unsupported Media Type",
-                         {"status": "error", "error": "Ожидается JSON."})
-        try:
-            raw_length = environ.get("CONTENT_LENGTH", "")
-            length = int(raw_length) if raw_length else 0
-            if not 1 <= length <= MAX_BODY:
-                raise ValueError
-            payload = json.loads(environ["wsgi.input"].read(length))
-            question = payload.get("question") if isinstance(payload, dict) else None
-            if not isinstance(question, str) or not 1 <= len(question.strip()) <= 1500:
-                raise ValueError
-            options = conversation_options(payload)
-        except (ValueError, UnicodeError, KeyError, TypeError):
-            return _json(start_response, "400 Bad Request",
-                         {"status": "error", "error": "Введите вопрос длиной от 1 до 1500 символов."})
-        try:
-            return _json(start_response, "200 OK", _rag.ask(question.strip(), **options))
-        except ModelError as error:
-            return _json(start_response, "502 Bad Gateway", {"status": "error", "error": str(error)})
+    if path.startswith('/api/') or path == '/ask':
+        from http import HTTPStatus
+        payload = None
+        if method not in ('GET', 'HEAD'):
+            if environ.get('CONTENT_TYPE', '').split(';', 1)[0].strip().lower() != 'application/json':
+                return _json(start_response, '415 Unsupported Media Type', {'error': 'Ожидается JSON.'})
+            try:
+                length = int(environ.get('CONTENT_LENGTH') or 0)
+                if length > MAX_BODY:
+                    return _json(start_response, '413 Content Too Large', {'error': 'Тело запроса больше 32 КБ.'})
+                if length < 1:
+                    raise ValueError
+                payload = json.loads(environ['wsgi.input'].read(length))
+            except (ValueError, UnicodeError, KeyError):
+                return _json(start_response, '400 Bad Request', {'error': 'Некорректный JSON.'})
+        status, result, headers = Service(Database.from_env(), _rag).handle(environ, payload)
+        return _json(start_response, f'{status} {HTTPStatus(status).phrase}', result, head=method == 'HEAD', headers=headers)
     if method in ("GET", "HEAD"):
         if path.startswith("/api/"):
             return _json(start_response, "404 Not Found", {"status": "error", "error": "Маршрут не найден."})

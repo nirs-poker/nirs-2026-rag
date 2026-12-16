@@ -1,12 +1,30 @@
 import { createSlice, type PayloadAction } from '@reduxjs/toolkit'
 import type { StylePreferences } from '../api/contracts'
 import type { Message } from '../modules/chatTypes'
-import { loadWorkspace } from '../modules/sessionStorage'
+import { demoWorkspace } from '../modules/demo'
+import type { Chat, Workspace } from '../modules/chatTypes'
 
 const chatsSlice = createSlice({
   name: 'workspace',
-  initialState: loadWorkspace,
+  initialState: { chats: [], activeChatId: null } as Workspace,
   reducers: {
+    resetWorkspace() { return { chats: [], activeChatId: null } },
+    loadChatList(state, { payload }: PayloadAction<Chat[]>) {
+      const loaded = payload.map(chat => state.chats.find(existing => existing.id === chat.id) ?? chat)
+      state.chats = [...state.chats.filter(chat => chat.id !== 'demo' && !payload.some(item => item.id === chat.id)), ...loaded, ...demoWorkspace().chats]
+    },
+    appendChatList(state, { payload }: PayloadAction<Chat[]>) {
+      for (const chat of payload) if (!state.chats.some(item => item.id === chat.id)) state.chats.splice(Math.max(0, state.chats.length - 1), 0, chat)
+    },
+    hydrateChat(state, { payload }: PayloadAction<Chat>) {
+      const existing = state.chats.find(chat => chat.id === payload.id)
+      if (existing) Object.assign(existing, payload, { draft: existing.draft, loaded: true })
+      else state.chats.unshift({ ...payload, loaded: true })
+    },
+    prependMessages(state, { payload }: PayloadAction<{ id: string; messages: Message[]; cursor: string | null }>) {
+      const chat = state.chats.find(chat => chat.id === payload.id)
+      if (chat) { chat.messages = [...payload.messages.filter(message => !chat.messages.some(m => m.id === message.id)), ...chat.messages]; chat.messagesCursor = payload.cursor }
+    },
     createChat(state, { payload: { id, message } }: PayloadAction<{ id: string; message: Message }>) {
       state.chats.unshift({ id, title: 'Новый чат', draft: '', messages: [message], hands: [], selectedHandId: null })
       state.activeChatId = id
@@ -67,5 +85,5 @@ const chatsSlice = createSlice({
   },
 })
 
-export const { setChatStyle, createChat, openChat, openNewDraft, renameChat, deleteChat, setDraft, addMessage, selectHand, leaveHand, setHandOpen, setStep } = chatsSlice.actions
+export const { resetWorkspace, loadChatList, appendChatList, hydrateChat, prependMessages, setChatStyle, createChat, openChat, openNewDraft, renameChat, deleteChat, setDraft, addMessage, selectHand, leaveHand, setHandOpen, setStep } = chatsSlice.actions
 export default chatsSlice.reducer

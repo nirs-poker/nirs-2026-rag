@@ -2,12 +2,13 @@ import { Fragment } from 'react'
 import { cardLabel, formatBB, type Chat, type Hand, type Message } from '../modules/chatTypes'
 import { PlayingCard } from './PokerTable'
 
-function MessageList({ messages }: { messages: Message[] }) {
+function MessageList({ messages, onRetry }: { messages: Message[]; onRetry?: (message: Message) => void }) {
   return messages.map(message => (
     <div className={`msg ${message.role}`} key={message.id} id={`message-${message.id}`}>
       <div className="bubble">
         {message.heading && <div className="rec-action">{message.heading}</div>}
         <p>{message.text}</p>
+        {message.role === 'user' && ['error', 'pending'].includes(message.status ?? '') && onRetry && <button onClick={() => onRetry(message)}>{message.status === 'error' ? 'Повторить запрос' : 'Проверить ответ'}</button>}
         {message.sources && message.sources.length > 0 && (
           <details className="message-sources">
             <summary>Источники · {message.sources.length}</summary>
@@ -62,7 +63,8 @@ function HandThread({ hand, selected, onSelect, onToggle }: {
   )
 }
 
-export function ChatFeed({ chat, onSelect, onToggle }: {
+export function ChatFeed({ chat, onSelect, onToggle, onRetry }: {
+  onRetry?: (message: Message) => void
   chat: Chat
   onSelect: (id: string) => void
   onToggle: (id: string, open: boolean) => void
@@ -78,7 +80,7 @@ export function ChatFeed({ chat, onSelect, onToggle }: {
   return (
     <div className="chat" aria-label="Сообщения чата">
       <div className="inner">
-        <MessageList messages={messagesByHand.get(undefined) ?? []} />
+        <MessageList messages={messagesByHand.get(undefined) ?? []} onRetry={onRetry} />
         {chat.hands.map(hand => (
           <Fragment key={hand.id}>
             <HandThread
@@ -87,7 +89,7 @@ export function ChatFeed({ chat, onSelect, onToggle }: {
               onSelect={() => onSelect(hand.id)}
               onToggle={open => onToggle(hand.id, open)}
             />
-            <MessageList messages={messagesByHand.get(hand.id) ?? []} />
+            <MessageList messages={messagesByHand.get(hand.id) ?? []} onRetry={onRetry} />
           </Fragment>
         ))}
       </div>

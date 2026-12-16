@@ -18,6 +18,25 @@ jobs:
   verify:
     name: Verify and package
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0.46
+        env:
+          MYSQL_ROOT_PASSWORD: ci-root-only
+          MYSQL_DATABASE: poker_trainer_test
+          MYSQL_USER: poker
+          MYSQL_PASSWORD: ci-test-only
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h localhost -pci-root-only"
+          --health-interval=10s --health-timeout=5s --health-retries=20
+    env:
+      TEST_DB_NAME: poker_trainer_test
+      DB_HOST: 127.0.0.1
+      DB_PORT: "3306"
+      DB_USER: poker
+      DB_PASSWORD: ci-test-only
+      DB_NAME: poker_trainer_test
     steps:
       - name: Check out source
         uses: actions/checkout@v7
@@ -32,8 +51,14 @@ jobs:
         with:
           node-version: "24"
 
+      - name: Install Python dependencies
+        run: python -m pip install -r code/server/requirements.txt
+
       - name: Run Python tests
         run: python -X utf8 -m unittest discover -s code/tests -v
+
+      - name: Check MySQL query plans
+        run: python -X utf8 code/tests/check_db_indexes.py
 
       - name: Build frontend
         working-directory: code/client
@@ -43,9 +68,20 @@ jobs:
 
       - name: Package hosting files
         run: |
+          mkdir -p build/package/wheelhouse
+          python -m pip download --only-binary=:all: \
+            --python-version 3.14 --implementation cp --abi cp314 --abi abi3 \
+            --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 \
+            -r code/server/requirements.txt -d build/package/wheelhouse
           mkdir -p build/package/code
           cp -R code/server build/package/code/server
+          cp code/ports.json build/package/code/ports.json
           cp code/.htaccess build/package/code/.htaccess
+          mkdir -p build/package/wheelhouse
+          python -m pip download --only-binary=:all: \
+            --python-version 3.14 --implementation cp --abi cp314 --abi abi3 \
+            --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 \
+            -r code/server/requirements.txt -d build/package/wheelhouse
           mkdir -p build/package/code/client
           cp -R code/client/dist build/package/code/client/dist
           cp passenger_wsgi.py .htaccess build/package/
@@ -111,7 +147,18 @@ jobs:
           fi
           target="$DEPLOY_USER@$DEPLOY_HOST"
           ssh_options="ssh -p $DEPLOY_PORT -i $HOME/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts"
+          rsync --archive --compress --delete-after -e "$ssh_options" \
+            build/package/ "$target:poker-trainer-deploy-stage/"
+          $ssh_options "$target" sh -s -- "$DEPLOY_PATH" <<'REMOTE'
+          set -eu
+          app_root="$1"
+          stage="$HOME/poker-trainer-deploy-stage"
+          python="$HOME/poker-trainer-venv/bin/python"
+          "$python" -m pip install --no-index --find-links="$stage/wheelhouse" -r "$stage/code/server/requirements.txt"
+          "$python" -X utf8 "$stage/code/server/manage.py" migrate --env-file "$app_root/.env"
+          REMOTE
           rsync --archive --compress --delete-after \
+            --exclude='/wheelhouse/' \
             --exclude='/.env' \
             --exclude='/.htaccess' \
             --exclude='/.htpasswd' \
@@ -128,4 +175,4 @@ jobs:
             "$target" "touch '$DEPLOY_PATH/.restart-app'"
           curl --fail --show-error --silent --location \
             --retry 12 --retry-delay 5 --retry-all-errors \
-            "$DEPLOY_URL/api/health"
+            "$DEPLOY_URL/api/ready"

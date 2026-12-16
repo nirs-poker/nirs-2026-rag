@@ -17,6 +17,7 @@ from web import create_server, load_environment
 
 class WebTests(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch("service.Auth.require", return_value={"id": 1}))
         self.rag = Mock()
         self.frontend = Path(self.enterContext(tempfile.TemporaryDirectory()))
         with patch("web.FRONTEND", self.frontend):

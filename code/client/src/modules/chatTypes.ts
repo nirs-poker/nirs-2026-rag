@@ -11,6 +11,7 @@ export interface Message {
   id: string
   role: 'user' | 'bot'
   text: string
+  status?: string
   heading?: string
   sources?: AskSource[]
   afterHandId?: string
@@ -42,6 +43,9 @@ export interface Chat {
   id: string
   title: string
   draft: string
+  updatedAt?: string
+  messagesCursor?: string | null
+  loaded?: boolean
   style?: StylePreferences
   messages: Message[]
   hands: Hand[]

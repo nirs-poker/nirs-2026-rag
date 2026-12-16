@@ -36,6 +36,14 @@ def request(path="/", method="GET", body=None, content_type="application/json", 
 
 
 class WsgiTests(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(patch("service.Auth.require", return_value={"id": 1}))
+
+    def test_anonymous_cannot_ask(self):
+        from storage import ApiError
+        with patch("service.Auth.require", side_effect=ApiError(401, "Войдите")):
+            self.assertEqual(request("/api/ask", "POST", {"question": "q"})["status"], "401 Unauthorized")
+
     def test_health_route(self):
         response = request("/api/health")
         self.assertEqual(response["status"], "200 OK")

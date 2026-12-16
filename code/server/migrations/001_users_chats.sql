@@ -1,0 +1,55 @@
+CREATE TABLE IF NOT EXISTS users (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ name VARCHAR(80) NOT NULL,
+ email VARCHAR(254) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ password_hash VARCHAR(255) CHARACTER SET ascii NOT NULL,
+ highlight_terms BOOLEAN NOT NULL DEFAULT TRUE,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ UNIQUE KEY uq_users_email (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS sessions (
+ token_hash BINARY(32) NOT NULL PRIMARY KEY,
+ user_id BIGINT UNSIGNED NOT NULL,
+ csrf_token CHAR(64) CHARACTER SET ascii NOT NULL,
+ expires_at DATETIME(6) NOT NULL,
+ KEY ix_sessions_user (user_id),
+ KEY ix_sessions_expiry (expires_at),
+ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE TABLE IF NOT EXISTS chats (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ public_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ user_id BIGINT UNSIGNED NOT NULL,
+ title VARCHAR(120) NOT NULL DEFAULT 'Новый чат',
+ style JSON NOT NULL,
+ pending_token CHAR(36) CHARACTER SET ascii NULL,
+ pending_message BIGINT UNSIGNED NULL,
+ pending_since DATETIME(6) NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ updated_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ UNIQUE KEY uq_chats_public (public_id),
+ KEY ix_chats_owner_updated (user_id, updated_at DESC, id DESC),
+ FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS messages (
+ id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+ chat_id BIGINT UNSIGNED NOT NULL,
+ client_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ reply_to BIGINT UNSIGNED NULL,
+ role VARCHAR(10) CHARACTER SET ascii NOT NULL,
+ text MEDIUMTEXT NOT NULL,
+ status VARCHAR(20) CHARACTER SET ascii NOT NULL,
+ sources JSON NOT NULL,
+ created_at DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+ UNIQUE KEY uq_messages_client (chat_id, client_id),
+ UNIQUE KEY uq_messages_reply (reply_to),
+ KEY ix_messages_chat_id (chat_id, id),
+ FOREIGN KEY (chat_id) REFERENCES chats(id) ON DELETE CASCADE,
+ CHECK (role IN ('user','bot'))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
+CREATE TABLE IF NOT EXISTS auth_attempts (
+ bucket BINARY(32) NOT NULL PRIMARY KEY,
+ attempts INT UNSIGNED NOT NULL,
+ expires_at DATETIME(6) NOT NULL,
+ KEY ix_auth_expiry (expires_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
