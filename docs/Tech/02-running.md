@@ -106,9 +106,9 @@ python -X utf8 code/tests/benchmark/run.py --search-only --output code/tests/ben
 
 ## Публикация на REG.RU
 
-Workflow `.github/workflows/deploy-regru.yml` выполняет Python-тесты и сборку React на Pull Request в `main`. После push в `main` (например, слияния проверенного PR) он собирает тот же комплект файлов, синхронизирует его через SSH+rsync, создаёт `.restart-app` для Passenger и проверяет `https://nirs.ukidoshi.store/api/health`. Ручной запуск доступен через `workflow_dispatch`, только когда выбран `main`.
+Workflow `.github/workflows/deploy-regru.yml` выполняет Python-тесты и сборку React на Pull Request в `main`. После push в `main` (например, слияния проверенного PR) он собирает тот же комплект файлов, синхронизирует его через SSH+rsync, обновляет tmp/restart.txt и .restart-app для Passenger и проверяет https://nirs.ukidoshi.store/api/ready. Ручной запуск доступен через `workflow_dispatch`, только когда выбран `main`.
 
-Хостинг должен поддерживать Python 3.11+, CGI/Python и Passenger через ispmanager, домен должен быть привязан к этой услуге, а из приложения должен быть доступен исходящий HTTPS к GigaChat и OAuth. В панели управления для домена включите CGI/Python и выберите Python 3.11 или новее. Создайте сайт как отдельный домен, не автоподдомен. REG.RU описывает запуск Python/Flask через `passenger_wsgi.py` и перезапуск созданием `.restart-app`; проект использует собственный WSGI без внешних Python-библиотек ([инструкция REG.RU по Flask](https://help.reg.ru/support/hosting/php-asp-net-i-skripty/kak-ustanovit-flask-na-hosting)).
+Хостинг должен поддерживать Python 3.11+, CGI/Python и Passenger через ispmanager, домен должен быть привязан к этой услуге, а из приложения должен быть доступен исходящий HTTPS к GigaChat и OAuth. В панели управления для домена включите CGI/Python и выберите Python 3.11 или новее. Создайте сайт как отдельный домен, не автоподдомен. REG.RU описывает запуск Python/Flask через `passenger_wsgi.py` и перезапуск созданием `.restart-app`; проект использует собственный WSGI и зависимости из requirements.txt ([инструкция REG.RU по Flask](https://help.reg.ru/support/hosting/php-asp-net-i-skripty/kak-ustanovit-flask-na-hosting)).
 
 ### Первичная настройка хостинга
 
@@ -217,7 +217,8 @@ APP_ORIGINS=https://nirs.ukidoshi.store
 ```bash
 cd /var/www/u3412095/data/www/nirs.ukidoshi.store
 ~/poker-trainer-venv/bin/python -X utf8 code/server/manage.py migrate
-touch .restart-app
+mkdir -p tmp
+touch tmp/restart.txt .restart-app
 curl --fail https://nirs.ukidoshi.store/api/ready
 ```
 
@@ -228,3 +229,11 @@ curl --fail https://nirs.ukidoshi.store/api/ready
 Просроченные сессии сразу перестают работать. Для удаления старых строк можно запускать из cron панели `~/poker-trainer-venv/bin/python /var/www/u3412095/data/www/nirs.ukidoshi.store/code/server/manage.py cleanup` раз в час; один запуск удаляет до 10000 строк из каждой служебной таблицы.
 
 После публикации проверьте регистрацию, выход/вход, создание чата, сохранение вопроса и источников после обновления страницы; из другого аккаунта этот чат должен быть недоступен. `/api/ready` проверяет БД и применённую схему, `/api/health` — только HTTP-процесс. Пароль БД и секреты модели в браузер не передаются.
+
+### Интерпретатор Passenger и virtualenv
+
+Passenger должен загружать зависимости из ~/poker-trainer-venv. Точка входа проверяет sys.prefix — каталог активного Python-окружения — и при необходимости перезапускает загрузчик через bin/python этого virtualenv. Сравнение разрешённых путей sys.executable использовать нельзя: bin/python виртуального окружения может быть симлинком на тот же системный бинарник, но набор site-packages различается.
+
+Если миграции проходят, а /api/ready возвращает 503, проверьте импорт PyMySQL из virtualenv и Python, выбранного панелью. Первые 404 после обновления могут означать ещё не перезагруженный старый процесс; не заменяйте readiness на простой health, который не проверяет БД.
+
+После синхронизации workflow создаёт tmp/restart.txt — стандартный маркер Passenger — и .restart-app для механизма панели REG.RU. На этом сервере обновление tmp/restart.txt проверено по переходу /api/ready к 200; одного .restart-app оказалось недостаточно для своевременного перезапуска. Не заменяйте readiness на health, чтобы скрыть ошибку загрузки зависимостей.

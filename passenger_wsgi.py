@@ -6,7 +6,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 INTERP = Path.home() / "poker-trainer-venv" / "bin" / "python"
-if INTERP.is_file() and Path(sys.executable).resolve() != INTERP.resolve():
+# A venv executable may symlink to the system binary; sys.prefix identifies
+# the environment whose site-packages Python actually loads.
+if INTERP.is_file() and Path(sys.prefix).resolve() != INTERP.parent.parent.resolve():
     os.execl(str(INTERP), str(INTERP), *sys.argv)
 if sys.version_info < (3, 11):
     raise RuntimeError("Poker Trainer requires Python 3.11 or newer.")
