@@ -43,9 +43,14 @@ class GigaChatLLM(LLM):
     def token_limit(self):
         return 1024
 
+    def dialogue_available(self):
+        return bool(self._credentials)
+
+    def format_schema(self, name, schema):
+        return {"type": "json_schema", "schema": schema, "strict": True}
+
     def response_format(self):
-        return {"type": "json_schema", "schema": RESPONSE_FORMAT["json_schema"]["schema"],
-                "strict": True}
+        return self.format_schema("rag_answer", RESPONSE_FORMAT["json_schema"]["schema"])
 
     def _access_token(self):
         with self._lock:

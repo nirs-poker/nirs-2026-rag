@@ -9,7 +9,7 @@ function isAskSource(value: unknown): value is AskSource {
 
 function isStyle(value: unknown): boolean {
   if (typeof value !== 'object' || value === null) return false
-  return 'prefix' in value && typeof value.prefix === 'string' && Array.from(value.prefix).length <= 32
+  return 'prefix' in value && typeof value.prefix === 'string' && Array.from(value.prefix).length <= 120
     && 'verbosity' in value && ['normal', 'brief', 'detailed'].includes(String(value.verbosity))
     && 'simple' in value && typeof value.simple === 'boolean'
 }
