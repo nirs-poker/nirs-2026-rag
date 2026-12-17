@@ -27,15 +27,19 @@ function MessageList({ messages, onRetry }: { messages: Message[]; onRetry?: (me
   ))
 }
 
-function HandThread({ hand, selected, onSelect, onToggle }: {
+const streetNames = { preflop: 'Префлоп', flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' }
+
+function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
   hand: Hand
   selected: boolean
   onSelect: () => void
   onToggle: (open: boolean) => void
+  onRetry?: (message: Message) => void
 }) {
   const latest = hand.steps.at(-1)
   const boardLength = latest?.board.length ?? 0
-  const street = boardLength === 5 ? 'Ривер' : boardLength === 4 ? 'Тёрн' : boardLength === 3 ? 'Флоп' : 'Префлоп'
+  const street = hand.street ? streetNames[hand.street]
+    : boardLength === 5 ? 'Ривер' : boardLength === 4 ? 'Тёрн' : boardLength === 3 ? 'Флоп' : 'Префлоп'
   return (
     <details
       className="hand-thread"
@@ -45,11 +49,11 @@ function HandThread({ hand, selected, onSelect, onToggle }: {
       onToggle={event => onToggle(event.currentTarget.open)}
     >
       <summary className="hand-summary">
-        <span className="hand-cards" role="img" aria-label={hand.cards.map(cardLabel).join(' ')}>
-          {hand.cards.map(card => <PlayingCard key={card} card={card} />)}
+        <span className="hand-cards" role="img" aria-label={hand.cards.map(card => card ? cardLabel(card) : 'Карта не указана').join(' ')}>
+          {hand.cards.map((card, index) => card ? <PlayingCard key={index} card={card} /> : <span key={index} className="slot" aria-hidden="true" />)}
         </span>
         <span className="hand-summary-info">
-          {hand.heroPosition} против {hand.opponentPosition}
+          {hand.heroPosition && hand.opponentPosition ? `${hand.heroPosition} против ${hand.opponentPosition}` : 'Раздача'}
           <small>{street}{latest && latest.pot !== null ? ` · ${formatBB(latest.pot)}` : ''}</small>
         </span>
       </summary>
@@ -57,14 +61,14 @@ function HandThread({ hand, selected, onSelect, onToggle }: {
         <button className="control primary hand-selection" type="button" onClick={onSelect} disabled={selected}>Выбрать</button>
         {hand.setup?.actions && <p className="hand-context">{hand.setup.actions}</p>}
         {hand.setup && hand.setup.ante > 0 && <p className="hand-context">Анте {formatBB(hand.setup.ante)}</p>}
-        <MessageList messages={hand.messages} />
+        <MessageList messages={hand.messages} onRetry={onRetry} />
       </div>
     </details>
   )
 }
 
 export function ChatFeed({ chat, onSelect, onToggle, onRetry }: {
-  onRetry?: (message: Message) => void
+  onRetry?: (message: Message, handId: string | null) => void
   chat: Chat
   onSelect: (id: string) => void
   onToggle: (id: string, open: boolean) => void
@@ -80,7 +84,7 @@ export function ChatFeed({ chat, onSelect, onToggle, onRetry }: {
   return (
     <div className="chat" aria-label="Сообщения чата">
       <div className="inner">
-        <MessageList messages={messagesByHand.get(undefined) ?? []} onRetry={onRetry} />
+        <MessageList messages={messagesByHand.get(undefined) ?? []} onRetry={onRetry && (message => onRetry(message, null))} />
         {chat.hands.map(hand => (
           <Fragment key={hand.id}>
             <HandThread
@@ -88,8 +92,9 @@ export function ChatFeed({ chat, onSelect, onToggle, onRetry }: {
               selected={chat.selectedHandId === hand.id}
               onSelect={() => onSelect(hand.id)}
               onToggle={open => onToggle(hand.id, open)}
+              onRetry={onRetry && (message => onRetry(message, hand.id))}
             />
-            <MessageList messages={messagesByHand.get(hand.id) ?? []} onRetry={onRetry} />
+            <MessageList messages={messagesByHand.get(hand.id) ?? []} onRetry={onRetry && (message => onRetry(message, null))} />
           </Fragment>
         ))}
       </div>

@@ -21,12 +21,19 @@ const chatsSlice = createSlice({
       if (existing) Object.assign(existing, payload, { draft: existing.draft, loaded: true })
       else state.chats.unshift({ ...payload, loaded: true })
     },
-    prependMessages(state, { payload }: PayloadAction<{ id: string; messages: Message[]; cursor: string | null }>) {
-      const chat = state.chats.find(chat => chat.id === payload.id)
-      if (chat) { chat.messages = [...payload.messages.filter(message => !chat.messages.some(m => m.id === message.id)), ...chat.messages]; chat.messagesCursor = payload.cursor }
+    prependMessages(state, { payload: page }: PayloadAction<Chat>) {
+      const chat = state.chats.find(chat => chat.id === page.id)
+      if (!chat) return
+      for (const older of page.hands) {
+        const hand = chat.hands.find(hand => hand.id === older.id)
+        if (hand) hand.messages = [...older.messages.filter(message => !hand.messages.some(m => m.id === message.id)), ...hand.messages]
+      }
+      chat.hands = [...page.hands.filter(hand => !chat.hands.some(current => current.id === hand.id)), ...chat.hands]
+      chat.messages = [...page.messages.filter(message => !chat.messages.some(m => m.id === message.id)), ...chat.messages]
+      chat.messagesCursor = page.messagesCursor
     },
-    createChat(state, { payload: { id, message } }: PayloadAction<{ id: string; message: Message }>) {
-      state.chats.unshift({ id, title: 'Новый чат', draft: '', messages: [message], hands: [], selectedHandId: null })
+    createChat(state, { payload: { id, message } }: PayloadAction<{ id: string; message?: Message }>) {
+      state.chats.unshift({ id, title: 'Новый чат', draft: '', messages: message ? [message] : [], hands: [], selectedHandId: null })
       state.activeChatId = id
     },
     setChatStyle(state, { payload }: PayloadAction<{ chatId: string; style: StylePreferences }>) {

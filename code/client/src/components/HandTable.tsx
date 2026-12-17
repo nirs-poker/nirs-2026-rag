@@ -14,7 +14,7 @@ export function HandTable({ hand, sectionRef, onStep, onGoToHand }: Props) {
   const step = steps[stepIndex]
   const playerSteps = steps
     .map((step, index) => ({ ...step, index }))
-    .filter(({ quality, index }) => quality !== 'opponent' && !(hand.setup && index === 0))
+    .filter(({ label, quality, index }) => label && quality !== 'opponent' && !(hand.setup && index === 0))
   if (!step) return null
   return (
     <section className="hand-view" id="review-table" ref={sectionRef} tabIndex={-1} aria-label="Стол">
@@ -35,10 +35,13 @@ export function HandTable({ hand, sectionRef, onStep, onGoToHand }: Props) {
       </div>
       <PokerTable
         board={step.board}
-        pot={<div className="pot">{step.pot === null ? 'Банк не указан' : `Банк ${formatBB(step.pot)}`}</div>}
-        cards={hand.cards.map(card => <PlayingCard key={card} card={card} />)}
-        hero={<div><b>Вы · {hand.heroPosition}</b><span>{step.hero}</span></div>}
-        opponent={<div><b>Соперник · {hand.opponentPosition}</b><span>{step.opponent}</span></div>}
+        pot={<div className="pot">
+          {step.pot === null ? 'Банк не указан' : `Банк ${formatBB(step.pot)}`}
+          {step.bigBlindInInitialBb !== undefined && ` · Блайнд ${step.bigBlindInInitialBb.toLocaleString('ru-RU')} нач. ББ`}
+        </div>}
+        cards={hand.cards.map((card, index) => card ? <PlayingCard key={index} card={card} /> : <span key={index} className="slot" aria-hidden="true" />)}
+        hero={<div><b>{hand.heroPosition ? `Вы · ${hand.heroPosition}` : 'Вы'}</b><span>{step.hero}</span></div>}
+        opponent={<div><b>{hand.opponentPosition ? `Соперник · ${hand.opponentPosition}` : 'Соперник'}</b><span>{step.opponent}</span></div>}
         dealerPosition={hand.heroPosition === 'BTN' ? 'hero' : hand.opponentPosition === 'BTN' ? 'opponent' : undefined}
       />
       <div className="hand-controls">

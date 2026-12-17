@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useState, type Ref } from 'react'
 import { positions, ranks, suits, type Suit } from '../modules/chatTypes'
+import { cardSlots as slots } from '../modules/tableQuestion'
 import { PokerTable } from './PokerTable'
 
 interface CardDraft {
@@ -19,15 +20,6 @@ interface CardPickerProps {
 const emptyCard: CardDraft = { rank: '', suit: '' }
 const suitCodes = Object.keys(suits) as Suit[]
 const complete = ({ rank, suit }: CardDraft) => Boolean(rank && suit)
-const slots = [
-  { name: 'hero_1', label: 'первой карты' },
-  { name: 'hero_2', label: 'второй карты' },
-  { name: 'flop_1', label: 'первой карты флопа' },
-  { name: 'flop_2', label: 'второй карты флопа' },
-  { name: 'flop_3', label: 'третьей карты флопа' },
-  { name: 'turn', label: 'тёрна' },
-  { name: 'river', label: 'ривера' },
-]
 
 function CardPicker({ name, label, card: { rank, suit }, otherCards, disabled, onChange }: CardPickerProps) {
   function taken(candidate: CardDraft) {
@@ -77,13 +69,13 @@ function PlayerSetup({ role, position, otherPosition, onPositionChange }: {
         </select>
       </label>
       <label className="setup-stack">
-        <input type="number" name={`${role}_stack`} aria-label={isHero ? 'Ваш стек в ББ' : 'Стек соперника в ББ'} min="0.01" step="0.01" defaultValue={100} required /> ББ
+        <input type="number" name={`${role}_stack`} aria-label={isHero ? 'Ваш стек в начальных ББ' : 'Стек соперника в начальных ББ'} min="0.01" step="0.01" defaultValue={100} required /> нач. ББ
       </label>
     </div>
   )
 }
 
-export function TableSetup({ showEmptyTable }: { showEmptyTable: boolean }) {
+export function TableSetup({ showEmptyTable, formRef }: { showEmptyTable: boolean; formRef: Ref<HTMLFormElement> }) {
   const [cards, setCards] = useState(() => slots.map(() => emptyCard))
   const [heroPosition, setHeroPosition] = useState('')
   const [opponentPosition, setOpponentPosition] = useState('')
@@ -121,22 +113,22 @@ export function TableSetup({ showEmptyTable }: { showEmptyTable: boolean }) {
         <span className="table-toggle-label">Добавить стол</span>
       </summary>
       <div className="step-state empty-steps" aria-hidden="true" />
-      <div className="hand-setup" role="group" aria-label="Параметры раздачи">
+      <form className="hand-setup" ref={formRef} onSubmit={event => event.preventDefault()} role="group" aria-label="Параметры раздачи">
         <PokerTable
           setup
           renderBoardSlot={index => renderCard(index + 2)}
           pot={(
             <div className="pot setup-pot">
-              <label title="Фишки в центре на текущий момент">Банк <input type="number" name="pot" min="0" step="0.01" /></label>
-              <label>ББ <input type="number" name="big_blind" aria-label="Размер большого блайнда" min="0.01" step="0.01" /></label>
-              <label>Анте <input type="number" name="ante" min="0" step="0.01" defaultValue={0} /></label>
+              <label title="Банк в текущих ББ">Банк <input type="number" name="pot" min="0" step="0.01" /></label>
+              <label title="Текущий большой блайнд в начальных ББ">Блайнд <input type="number" name="big_blind" aria-label="Текущий большой блайнд в начальных ББ" min="1" step="0.01" defaultValue={1} /> нач. ББ</label>
+              <label title="Анте в текущих ББ">Анте <input type="number" name="ante" min="0" step="0.01" defaultValue={0} /></label>
             </div>
           )}
           cards={<>{renderCard(0)}{renderCard(1)}</>}
           hero={<PlayerSetup role="hero" position={heroPosition} otherPosition={opponentPosition} onPositionChange={setHeroPosition} />}
           opponent={<PlayerSetup role="opponent" position={opponentPosition} otherPosition={heroPosition} onPositionChange={setOpponentPosition} />}
         />
-      </div>
+      </form>
     </details>
   )
 }

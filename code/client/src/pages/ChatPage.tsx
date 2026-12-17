@@ -8,6 +8,7 @@ import { http, sessionVersion } from '../api/http'
 import { useAuth } from '../Auth'
 import type { Chat } from '../modules/chatTypes'
 import { loadChatView, saveChatView, savedChatId } from '../modules/sessionStorage'
+import { readTable } from '../modules/tableQuestion'
 import { appendChatList, hydrateChat, loadChatList, prependMessages, deleteChat, leaveHand, openChat, openNewDraft, renameChat, selectHand, setDraft, setHandOpen, setStep } from '../slices/chatsSlice'
 import { sendChatQuestion } from '../slices/trainerSlice'
 import { useAppDispatch, useAppSelector } from '../store'
@@ -30,6 +31,7 @@ function ChatView({ chat, isNew, openVersion, onDraft }: {
   const messageId = request?.messageId
   const feed = useRef<HTMLDivElement>(null)
   const table = useRef<HTMLElement>(null)
+  const tableForm = useRef<HTMLFormElement>(null)
   const [olderError, setOlderError] = useState('')
   const [olderLoading, setOlderLoading] = useState(false)
   async function older() {
@@ -38,7 +40,7 @@ function ChatView({ chat, isNew, openVersion, onDraft }: {
     const version = sessionVersion()
     try {
       const page = await http<Chat>(`/api/chats/${chat.id}/messages?before=${encodeURIComponent(chat.messagesCursor)}`)
-      if (version === sessionVersion()) dispatch(prependMessages({ id: chat.id, messages: page.messages, cursor: page.messagesCursor ?? null }))
+      if (version === sessionVersion()) dispatch(prependMessages(page))
     } catch (e) { setOlderError(e instanceof Error ? e.message : 'История не загружена.') }
     finally { setOlderLoading(false) }
   }
@@ -90,14 +92,18 @@ function ChatView({ chat, isNew, openVersion, onDraft }: {
         scrollTop: root.scrollTop,
         setupOpen: root.querySelector('details.table-placeholder[open]') !== null,
         setupMinHeight,
+        selectedHandId: chat.selectedHandId,
       })
     }
     window.addEventListener('pagehide', saveView)
     return () => window.removeEventListener('pagehide', saveView)
-  }, [viewId, setupMinHeight])
+  }, [viewId, setupMinHeight, chat.selectedHandId])
 
   function send() {
-    void dispatch(sendChatQuestion({ chatId: chat.id, handId: chat.selectedHandId, text: chat.draft, newChat: isNew }))
+    const form = tableForm.current
+    const state = form?.closest('details')?.open ? readTable(new FormData(form)) : undefined
+    const question = { chatId: chat.id, handId: chat.selectedHandId, text: chat.draft, newChat: isNew }
+    void dispatch(sendChatQuestion({ ...question, table: state ? { id: crypto.randomUUID(), state } : undefined }))
   }
 
   function goToHandEnd() {
@@ -136,12 +142,12 @@ function ChatView({ chat, isNew, openVersion, onDraft }: {
                 onStep={index => dispatch(setStep({ chatId: chat.id, handId: hand.id, index }))}
                 onGoToHand={goToHandEnd}
               />
-            : <div style={{ minHeight: setupMinHeight }}><TableSetup showEmptyTable={chat.hands.length > 0 || initialView?.setupOpen === true} /></div>}
+            : <div style={{ minHeight: setupMinHeight }}><TableSetup showEmptyTable={chat.hands.length > 0 || initialView?.setupOpen === true} formRef={tableForm} /></div>}
           {chat.messagesCursor && <button disabled={olderLoading} onClick={() => void older()}>Более ранние сообщения</button>}
           {olderError && <p role="alert">{olderError}</p>}
           <ChatFeed
             chat={chat}
-            onRetry={message => void dispatch(sendChatQuestion({ chatId: chat.id, handId: null, text: message.text, newChat: false, retryId: message.id }))}
+            onRetry={(message, handId) => void dispatch(sendChatQuestion({ chatId: chat.id, handId, text: message.text, newChat: false, retryId: message.id }))}
             onSelect={chooseHand}
             onToggle={(id, open) => dispatch(setHandOpen({ chatId: chat.id, handId: id, open }))}
           />
@@ -191,6 +197,10 @@ export default function ChatPage() {
         if (saved !== 'demo') {
           const loaded = await http<Chat>(`/api/chats/${saved}`)
           if (!active) return
+          const selected = loadChatView(saved)?.selectedHandId
+          if (selected === null || loaded.hands.some(hand => hand.id === selected)) {
+            loaded.selectedHandId = selected ?? null
+          }
           dispatch(hydrateChat(loaded))
         }
         if (active) { dispatch(openChat(saved)); setNewChat(null) }
@@ -247,8 +257,8 @@ export default function ChatPage() {
           onRename={(id, title) => {
             const value = window.prompt('Название чата', title)
             if (value?.trim()) void remote(async () => {
-              await http(`/api/chats/${id}`, 'PATCH', { title: value.trim().slice(0, 120) })
-              dispatch(renameChat({ id, title: value.trim().slice(0, 120) }))
+              const chat = await http<Chat>(`/api/chats/${id}`, 'PATCH', { title: value.trim().slice(0, 120) })
+              dispatch(renameChat({ id, title: chat.title }))
             })
           }}
           onDelete={id => {

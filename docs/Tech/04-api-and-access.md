@@ -145,11 +145,13 @@ POST /api/ask дополнительно принимает history: до 12 о�
 | GET /api/ready | 200 {status:ok} при доступной БД/схеме, иначе 503 |
 | GET /api/chats?limit=30&before=cursor | {items:[chat],nextCursor}; до 50, без сообщений |
 | POST /api/chats | {id:UUID,title?:string} → 201 chat; тот же ID своего чата возвращает его повторно |
-| GET /api/chats/{id}?limit=50&before=cursor | chat с последней страницей messages и messagesCursor для более ранних |
+| GET /api/chats/{id}?limit=50&before=cursor | Страница общей ленты и раздач. `messages` содержит общие сообщения, `hands[].messages` содержит сообщения раздач, `messagesCursor` открывает предыдущую страницу |
 | GET /api/chats/{id}/messages | Та же страница, те же параметры |
-| PATCH /api/chats/{id} | title (1–120) и/или style → chat |
+| PATCH /api/chats/{id} | title (до четырёх слов и 120 символов) и/или style → chat |
 | DELETE /api/chats/{id} | {} → {}; каскадное удаление |
-| POST /api/chats/{id}/messages | {text:string,request_id:UUID} → {chat,userMessage,message} |
+| POST /api/chats/{id}/messages | `text`, `request_id`, при первом вопросе со стола `table`, при продолжении `hand_id` → `chat`, `userMessage`, `message` и `hand` для вопроса в раздаче |
+
+В `table.state` поле `bigBlindUnit: "initial_bb"` задаёт единицы полей `bigBlind`, `heroStackBb` и `opponentStackBb`. При этих единицах `bigBlind` должен быть не меньше 1. Сохранённые снимки со старым набором полей открываются с прежними обозначениями.
 
 chat: id (UUID),title,style,updatedAt,messages,messagesCursor (у истории); совместимые UI-поля draft/hands/selectedHandId пустые. message: id (UUID),role=user/bot,text,status,sources. Источники — проверенный снимок ответа RAG. Сообщения страницы идут от старых к новым; более раннюю страницу нужно добавить перед текущей. До 12 последних сообщений/8000 символов и стиль сервер читает сам: переданный клиентом history не используется. hand_id не поддерживается (400).
 

@@ -6,6 +6,7 @@ from auth import Auth, public_user
 from conversation import conversation_options
 from rag import ModelError
 from storage import ApiError, Store
+from table_input import TABLE_CLARIFICATION
 
 
 class Service:
@@ -67,14 +68,15 @@ class Service:
             if not messages and method == 'DELETE':
                 return 200, self.store.change_chat(user['id'], chat_id, delete=True), []
             if messages and method == 'POST':
-                if payload.get('hand_id') is not None:
-                    raise ApiError(400, 'Сохранение разбора раздач ещё не поддерживается.')
-                turn = self.store.begin_turn(user['id'], chat_id, payload.get('request_id'), payload.get('text'))
+                turn = self.store.begin_turn(user['id'], chat_id, payload.get('request_id'), payload.get('text'),
+                                             table=payload.get('table'), selected_hand=payload.get('hand_id'))
                 if 'cached' in turn:
                     return 200, turn['cached'], []
+                question = turn['question']
+                from_table_only = turn['hand_id'] is not None and question.startswith(TABLE_CLARIFICATION)
                 try:
-                    result = self.rag.ask(payload['text'].strip(), history=turn['history'], style=turn['style'],
-                                          hand_state=turn['hand_state'])
+                    result = self.rag.ask(question.strip(), history=[] if from_table_only else turn['history'],
+                                          style=turn['style'], hand_state={} if from_table_only else turn['hand_state'])
                 except Exception:
                     self.store.finish_turn(user['id'], chat_id, turn)
                     raise

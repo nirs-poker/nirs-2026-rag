@@ -1,5 +1,6 @@
 """Opt-in integration tests. Only TEST_DB_NAME ending in _test may be modified."""
 import hashlib
+import json
 import os
 import sys
 import unittest
@@ -161,7 +162,135 @@ class DatabaseTests(unittest.TestCase):
             cur.execute('SELECT COUNT(*) AS n FROM messages')
             self.assertEqual(cur.fetchone()['n'], 0)
             cur.execute('SELECT COUNT(*) AS n FROM schema_migrations')
-            self.assertEqual(cur.fetchone()['n'], 2)
+            self.assertEqual(cur.fetchone()['n'], 3)
+
+    def test_table_uses_the_text_answer_and_saves_one_hand(self):
+        from rag import RAG
+        from retrieval import BM25
+
+        self.service.rag = RAG(BM25([]), Mock())
+        manual_chat, table_chat = self.chat(), self.chat()
+        manual_path = f'/api/chats/{manual_chat}/messages'
+        table_path = f'/api/chats/{table_chat}/messages'
+        manual = self.request('POST', manual_path, {
+            'request_id': str(uuid.uuid4()),
+            'text': 'У меня Ah Kd, на ривере доска Jc Jh 4s 4d As, я IP, банк 21 ББ. Соперник чек. Что делать?',
+        })
+        self.assertEqual(manual[0], 200, manual[1])
+        table = {'id': str(uuid.uuid4()), 'state': {
+            'cards': ['Ah', 'Kd', 'Jc', 'Jh', '4s', '4d', 'As'], 'street': 'river',
+            'heroPosition': 'HJ', 'opponentPosition': 'BB', 'potBb': 21, 'bigBlind': 2,
+            'bigBlindUnit': 'initial_bb', 'anteBb': 0, 'heroStackBb': 100, 'opponentStackBb': 80,
+        }}
+        payload = {'request_id': str(uuid.uuid4()), 'text': 'Соперник чек. Что делать?', 'table': table}
+        invalid_table = {**table, 'state': {**table['state'], 'bigBlind': 0.5}}
+        self.assertEqual(self.request('POST', table_path, {**payload, 'table': invalid_table})[0], 400)
+        from_table = self.request('POST', table_path, payload)
+        self.assertEqual(from_table[0], 200, from_table[1])
+        self.assertEqual(from_table[1]['message']['text'], manual[1]['message']['text'])
+        self.assertEqual(from_table[1]['message']['sources'], manual[1]['message']['sources'])
+        self.assertEqual([source['id'] for source in from_table[1]['message']['sources']], ['PB-river-0'])
+        self.assertEqual(from_table[1]['chat']['title'], 'Ривер HJ против BB')
+        self.assertEqual(from_table[1]['hand']['id'], table['id'])
+        self.assertIn('большой блайнд 2 начальных ББ', from_table[1]['userMessage']['text'])
+        step = self.request('GET', f'/api/chats/{table_chat}')[1]['hands'][0]['steps'][0]
+        self.assertEqual((step['bigBlindInInitialBb'], step['hero'], step['opponent'], step['pot']),
+                         (2, '100 нач. ББ', '80 нач. ББ', 21))
+        retry = {'request_id': payload['request_id'], 'text': from_table[1]['userMessage']['text']}
+        self.assertEqual(self.request('POST', table_path, retry)[1], from_table[1])
+
+        table['state']['potBb'] = 22
+        continued = self.request('POST', table_path, {
+            'request_id': str(uuid.uuid4()), 'text': 'А если банк 22 ББ?',
+            'table': {**table, 'includeContext': False},
+        })
+        self.assertEqual(continued[0], 200, continued[1])
+        self.assertEqual(continued[1]['userMessage']['text'], 'А если банк 22 ББ?')
+
+        with self.db.transaction() as cur:
+            cur.execute('SELECT h.id,h.state FROM hands h JOIN chats c ON c.id=h.chat_id WHERE c.public_id=%s', (table_chat,))
+            hands = cur.fetchall()
+            self.assertEqual(len(hands), 1)
+            self.assertEqual(json.loads(hands[0]['state']), table['state'])
+            cur.execute('SELECT m.hand_id FROM messages m JOIN chats c ON c.id=m.chat_id WHERE c.public_id=%s', (table_chat,))
+            self.assertEqual([row['hand_id'] for row in cur.fetchall()], [hands[0]['id']] * 4)
+            cur.execute('SELECT m.hand_id FROM messages m JOIN chats c ON c.id=m.chat_id WHERE c.public_id=%s', (manual_chat,))
+            self.assertEqual([row['hand_id'] for row in cur.fetchall()], [None, None])
+
+    def test_saved_table_reopens_and_keeps_followups_in_its_thread(self):
+        from rag import RAG
+        from retrieval import BM25
+
+        self.service.rag = RAG(BM25([]), Mock())
+        chat_path = '/api/chats/' + self.chat()
+        hand_id = str(uuid.uuid4())
+        table = {'id': hand_id, 'state': {
+            'cards': ['As', 'Ah', None, None, None, None, None], 'street': 'preflop',
+            'heroPosition': 'BTN', 'opponentPosition': 'UTG', 'potBb': 0, 'bigBlind': 10,
+            'anteBb': 0, 'heroStackBb': 50, 'opponentStackBb': 50,
+        }}
+
+        def send(question, **extra):
+            status, body, _ = self.request('POST', chat_path + '/messages', {
+                'request_id': str(uuid.uuid4()), 'text': question, **extra})
+            self.assertEqual(status, 200, body)
+            return body
+
+        first = send('Привет, у меня два короля, соперник олл-ин. Что делать?', table=table)
+        self.assertEqual(first['chat']['title'], 'Префлоп BTN против UTG')
+        self.assertNotIn('короля', first['userMessage']['text'])
+        self.assertIn('последнее действие соперника', first['message']['text'])
+        loaded = self.request('GET', chat_path)[1]
+        self.assertEqual(loaded['selectedHandId'], hand_id)
+        self.assertEqual(loaded['messages'], [])
+        self.assertEqual(loaded['hands'][0]['cards'], ['As', 'Ah'])
+        self.assertEqual(loaded['hands'][0]['messages'], [first['userMessage'], first['message']])
+
+        followup = send('Банк 3 ББ. Соперник колл.', hand_id=hand_id)
+        self.assertEqual(followup['hand']['id'], hand_id)
+        self.assertNotIn('уточните текущий банк', followup['message']['text'])
+        self.assertNotIn('уточните последнее действие', followup['message']['text'])
+        wrong_chat = f'/api/chats/{self.chat()}/messages'
+        self.assertEqual(self.request('POST', wrong_chat, {
+            'request_id': str(uuid.uuid4()), 'text': 'чек', 'hand_id': hand_id})[0], 404)
+
+        self.service.rag = self.rag
+        general = send('Что такое банк в покере?')
+        self.assertEqual(self.rag.ask.call_args.kwargs['history'], [])
+        loaded = self.request('GET', chat_path)[1]
+        self.assertEqual(len(loaded['hands']), 1)
+        self.assertEqual(len(loaded['hands'][0]['messages']), 4)
+        self.assertEqual(loaded['messages'][0]['afterHandId'], hand_id)
+        self.assertEqual(loaded['messages'][0]['id'], general['userMessage']['id'])
+
+    def test_conflicting_description_uses_table_and_asks_for_missing_action(self):
+        from rag import RAG
+        from retrieval import BM25
+
+        self.service.rag = RAG(BM25([]), Mock())
+        path = f'/api/chats/{self.chat()}/messages'
+        table = {'id': str(uuid.uuid4()), 'state': {
+            'cards': ['Ah', 'Kd', 'Jc', 'Jh', '4s', '4d', 'As'], 'street': 'river',
+            'heroPosition': 'HJ', 'opponentPosition': 'BB', 'potBb': 21, 'bigBlind': 20,
+            'anteBb': 0, 'heroStackBb': 100, 'opponentStackBb': 100,
+        }, 'includeContext': False}
+
+        def send(question, snapshot=None):
+            payload = {'request_id': str(uuid.uuid4()), 'text': question, 'table': snapshot}
+            status, body, _ = self.request('POST', path, payload)
+            self.assertEqual(status, 200, body)
+            return body
+
+        send('У меня 2c 3c на ривере, доска Jc Jh 4s 4d As, я OOP, банк 9 ББ, соперник рейз до 5 ББ. Что делать?')
+        conflict = send('Я на BTN, банк 90 ББ. Соперник рейз до 50 ББ. Что делать?', table)
+        self.assertIn('я IP', conflict['userMessage']['text'])
+        self.assertIn('банк 21 ББ', conflict['userMessage']['text'])
+        self.assertNotIn('BTN', conflict['userMessage']['text'])
+        self.assertNotIn('рейз', conflict['userMessage']['text'])
+        self.assertIn('уточните последнее действие соперника', conflict['message']['text'])
+        self.assertEqual(conflict['message']['sources'], [])
+        clarified = send('чек', table)
+        self.assertEqual([source['id'] for source in clarified['message']['sources']], ['PB-river-0'])
 
     def test_hand_state_survives_history_window_and_resets_per_chat(self):
         from rag import RAG

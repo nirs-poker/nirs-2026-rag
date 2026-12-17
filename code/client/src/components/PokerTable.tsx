@@ -9,7 +9,7 @@ export function PlayingCard({ card }: { card: Card }) {
 }
 
 interface Props {
-  board?: Card[]
+  board?: (Card | null)[]
   renderBoardSlot?: (index: number) => ReactNode
   pot: ReactNode
   cards: ReactNode

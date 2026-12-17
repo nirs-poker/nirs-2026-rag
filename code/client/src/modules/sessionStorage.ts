@@ -16,6 +16,7 @@ interface ChatViewSnapshot {
   scrollTop: number
   setupOpen: boolean
   setupMinHeight?: number
+  selectedHandId?: string | null
 }
 
 export function loadChatView(chatId: string | null): ChatViewSnapshot | null {

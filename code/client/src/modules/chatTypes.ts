@@ -20,15 +20,17 @@ export interface Message {
 export interface HandStep {
   label: string
   quality?: 'opponent' | 'good' | 'miss'
-  board: Card[]
+  board: (Card | null)[]
   pot: number | null
+  bigBlindInInitialBb?: number
   hero: string
   opponent: string
 }
 
 export interface Hand {
   id: string
-  cards: [Card, Card]
+  cards: [Card | null, Card | null]
+  street?: 'preflop' | 'flop' | 'turn' | 'river'
   heroPosition: string
   opponentPosition: string
   steps: HandStep[]
