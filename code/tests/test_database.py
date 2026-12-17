@@ -6,7 +6,7 @@ import sys
 import unittest
 import uuid
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
 from storage import Database, Store, ApiError
@@ -267,6 +267,52 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(len(loaded['hands'][0]['messages']), 4)
         self.assertEqual(loaded['messages'][0]['afterHandId'], hand_id)
         self.assertEqual(loaded['messages'][0]['id'], general['userMessage']['id'])
+
+    def test_long_theory_question_preserves_original_text_and_selected_table(self):
+        from rag import LLM, RAG
+        from retrieval import BM25, load_chat_corpus
+
+        model = LLM('https://example.invalid/v1', 'test-model', 'test-key')
+        self.service.rag = RAG(BM25(load_chat_corpus()), model)
+        path = f'/api/chats/{self.chat()}/messages'
+        table = {'id': str(uuid.uuid4()), 'state': {
+            'cards': ['As', 'Ah', None, None, None, None, None], 'street': 'preflop',
+            'heroPosition': 'BTN', 'opponentPosition': 'BB', 'potBb': 1.5, 'bigBlind': 1,
+            'anteBb': None, 'heroStackBb': 70, 'opponentStackBb': 25,
+        }}
+
+        def send(question, **extra):
+            status, body, _ = self.request('POST', path, {
+                'request_id': str(uuid.uuid4()), 'text': question, **extra,
+            })
+            self.assertEqual(status, 200, body)
+            return body
+
+        opening = send('Что делать?', table=table)
+        self.assertIn('сбросили ли все', opening['message']['text'])
+        last_hand = send('колл', hand_id=table['id'])['hand']
+        self.assertEqual(last_hand['steps'][0]['opponentAction'], 'Колл')
+        question = 'Чем тёрн отличается от ривера и кто первым ходит на этих улицах?'
+        plan = {'poker': 'Кто ходит первым на тёрне и ривере?', 'general': ''}
+        reply = {'supported': True, 'answer': 'Тёрн — четвёртая общая карта, ривер — пятая.', 'sources': ['D27']}
+        with patch.object(LLM, 'complete', side_effect=[plan, reply] * 3) as complete:
+            general = send(question)
+            selected = send(question, hand_id=table['id'])
+            with_snapshot = send(question, table={**table, 'includeContext': False})
+        for result in (general, selected, with_snapshot):
+            self.assertEqual(result['userMessage']['text'], question)
+            self.assertEqual(result['message']['text'], reply['answer'])
+            self.assertEqual([source['id'] for source in result['message']['sources']], ['D27'])
+        self.assertNotIn('hand', general)
+        self.assertEqual(selected['hand'], last_hand)
+        self.assertEqual(with_snapshot['hand'], last_hand)
+        for call in complete.call_args_list[::2]:
+            payload = json.loads(call.args[0][-1]['content'])
+            self.assertIsNone(payload['active_hand'])
+            self.assertEqual(payload['question'], question)
+        for call in complete.call_args_list[1::2]:
+            payload = json.loads(call.args[0][-1]['content'])
+            self.assertEqual(payload['question'], 'ч' + question[1:])
 
     def test_conflicting_description_uses_table_and_asks_for_missing_action(self):
         from rag import RAG

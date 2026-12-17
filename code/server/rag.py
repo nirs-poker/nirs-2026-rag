@@ -8,8 +8,9 @@ from dataclasses import asdict, dataclass
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from conversation import DEFAULT_STYLE, OFF_TOPIC, missing_game_evidence, contextual_query, resolve_followup, style_request, validate_style
-from retrieval import TOP_K
+from conversation import (DEFAULT_STYLE, OFF_TOPIC, contextual_query, is_theory_question, missing_game_evidence,
+                          poker_definition_query, resolve_followup, style_request, validate_style)
+from retrieval import TOP_K, tokens
 from theory_answers import grounded_answer
 from pokerbench import PLAY, RESET, SHORT_PLAY, analyse, bank_clarification, describes_table, load_hand, parse
 
@@ -84,6 +85,7 @@ active_hand содержит параметры предыдущей разда�
 эту раздачу, верни само уточнение без добавления карт и чисел из active_hand.
 История может пояснить явное уточнение, но старый вопрос сам по себе не становится
 частью текущего. Если покерной части нет, poker — пустая строка.
+Вопросы о правилах, терминах и стратегии относятся к покеру без указания конкретной раздачи.
 Короткие «реши» и «какой мой ход» относятся к раздаче только при active_hand.
 
 first_action: дословный фрагмент текущего сообщения, из которого следует, что
@@ -191,6 +193,8 @@ class LLM:
             return ""
         candidate = result["poker"].strip().rstrip("?!.,;:").strip()
         match = re.search(r"(?<!\w)" + re.escape(candidate) + r"(?!\w)", question, re.I) if candidate else None
+        if is_theory_question(question) and (match or set(tokens(candidate)).intersection(tokens(question))):
+            return question
         if not match:
             return ""
         first_action = result.get("first_action", "").strip()
@@ -295,6 +299,12 @@ class RAG:
         current_text = raw_question if raw_question is not None else question
         if OFF_TOPIC.search(current_text) or OFF_TOPIC.search(question):
             return finish(refusal)
+        if definition := poker_definition_query(current_text):
+            return finish(self.answer_theory(definition, history, style, k))
+        can_plan = include_style and isinstance(self.llm, LLM) and self.llm.dialogue_available()
+        if is_theory_question(current_text):
+            theory = self.llm.plan_turn(current_text, history, None) if can_plan else current_text
+            return finish(self.answer_theory(theory, history, style, k) if theory else refusal)
         bank = bank_clarification(current_text, history)
         if bank is not None:
             if bank and raw_question is not None:
@@ -307,7 +317,6 @@ class RAG:
         describes_hand = describes_table(current_text, current)
         short = current_text.strip().rstrip('?!.,')
         direct_request = SHORT_PLAY.fullmatch(short) or PLAY.fullmatch(short)
-        can_plan = include_style and isinstance(self.llm, LLM) and self.llm.dialogue_available()
         # A known table supplies the fields, while intent comes from the user's text.
         explicit_table_request = raw_question is not None and (direct_request
             or describes_hand or current.move or current.pot is not None or current.pot_before_move
@@ -333,38 +342,40 @@ class RAG:
         if not question:
             return finish(refusal)
 
-        # Нормализуем начало обычного слова, сохраняя регистр карт и сокращений.
-        question = re.sub(r"^[А-ЯЁ](?=[а-яё])", lambda m: m.group().lower(), question.strip())
-        situation_result = analyse(question, history, active_hand)
+        situation_result = analyse(question.strip(), history, active_hand)
         if situation_result is not None:
             return finish(situation_result)
+        return finish(self.answer_theory(question, history, style, k))
+
+    def answer_theory(self, question, history, style, k):
+        question = re.sub(r"^[А-ЯЁ](?=[а-яё])", lambda m: m.group().lower(), question.strip())
         question = resolve_followup(question, history)
         hits = self.index.search(contextual_query(question, history), k)
         retrieved = [{"id": hit.document.id, "score": round(hit.score, 6)} for hit in hits]
         refusal = {"status": "no_sources", "answer": REFUSAL, "sources": [], "retrieved": retrieved}
         if not hits:
-            return finish(refusal)
+            return refusal
         documents = [
             {"id": hit.document.id, "title": hit.document.title, "text": hit.document.text}
             for hit in hits
         ]
         if missing_game_evidence(question, documents):
-            return finish(refusal)
+            return refusal
         exact = grounded_answer(question, documents)
         if exact is not None:
             by_id = {doc["id"]: doc for doc in documents}
-            return finish({"status": "ok", "answer": exact["answer"],
-                           "sources": [by_id[source] for source in exact["sources"]], "retrieved": retrieved})
+            return {"status": "ok", "answer": exact["answer"],
+                    "sources": [by_id[source] for source in exact["sources"]], "retrieved": retrieved}
         if history or style != DEFAULT_STYLE:
             result = self.llm.answer(question, documents, history=history, style=style)
         else:
             result = self.llm.answer(question, documents)
         if not result["supported"]:
-            return finish(refusal)
+            return refusal
         by_id = {doc["id"]: doc for doc in documents}
         source_ids = list(dict.fromkeys(result["sources"]))
         answer = result["answer"].strip()
         if not answer or not source_ids or any(source not in by_id for source in source_ids):
             raise ModelError("Модель вернула ответ без проверяемых ссылок на документы.")
-        return finish({"status": "ok", "answer": answer,
-                       "sources": [by_id[source] for source in source_ids], "retrieved": retrieved})
+        return {"status": "ok", "answer": answer,
+                "sources": [by_id[source] for source in source_ids], "retrieved": retrieved}

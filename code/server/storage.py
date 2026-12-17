@@ -273,6 +273,7 @@ class Store:
             before = rows[-1]['id']
 
     def begin_turn(self, user, public_id, request_id, question, table=None, selected_hand=None):
+        from conversation import is_theory_question
         from table_input import STREET_TITLES, describe_table, opponent_question, table_question
         from pokerbench import parse
 
@@ -316,7 +317,7 @@ class Store:
                     raise ApiError(409, 'Предыдущий ответ ещё готовится. Повторите позже.')
                 cur.execute("UPDATE messages SET status='error' WHERE id=%s AND status='pending'", (chat['pending_message'],))
             if not message:
-                if table is not None:
+                if table is not None and (hand is None or not is_theory_question(question)):
                     state = json.dumps(table['state'], ensure_ascii=False)
                     cur.execute('INSERT INTO hands(chat_id,public_id,state) VALUES(%s,%s,%s)'
                                 ' ON DUPLICATE KEY UPDATE state=%s', (chat['id'], table['id'], state, state))

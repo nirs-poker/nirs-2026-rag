@@ -1,5 +1,6 @@
 """Bounded dialogue context and persistent presentation preferences."""
 import re
+from pokerbench import PLAY, SHORT_PLAY
 
 DEFAULT_STYLE = {'prefix': '', 'verbosity': 'normal', 'simple': False,
                  'repeat_word': '', 'repeat_every': 0, 'banned_words': (), 'preferences': ''}
@@ -12,6 +13,40 @@ OFF_TOPIC = re.compile(
     r'(?:напиши|сочини|переведи)\s+(?:мне\s+)?(?:стих[а-я]*|песню|код|программу|анекдот))\b', re.I,
 )
 PREFIX = re.compile(r'[\w ёЁ.,!?—-]{0,120}', re.UNICODE)
+POKER_TERMS = {
+    'холдем', 'техасский холдем', 'префлоп', 'флоп', 'терн', 'ривер', 'постфлоп', 'шоудаун',
+    'блайнд', 'баттон', 'чек', 'колл', 'рейз', '3-бет', 'фолд', 'олл-ин', 'лимп',
+    'сет', 'трипс', 'кикер', 'стрит', 'флеш', 'фул-хаус', 'каре', 'стрит-флеш', 'роял-флеш',
+    'побочный банк', 'шансы банка', 'эффективный стек', 'чек-рейз', 'контбет', 'донкбет', 'гатшот', 'бэкдор',
+}
+POKER_TERM_ALIASES = {'холд': 'холдем', 'кол': 'колл'}
+THEORY_QUESTION = re.compile(
+    r'^(?:а\s+)?(?:на\s+(?:префлопе|флопе|т[её]рне|ривере)\s*[:,]?\s+)?'
+    r'(?:что\s+(?:такое|значит|означает|старше|сильнее|происходит)\b|'
+    r'в\s+ч[её]м\b|чем\b|кто\b|когда\b|сколько\b|зачем\b|почему\b|как\b|'
+    r'как(?:ой|ая|ое|ие|их|им)\b|каков[аы]?\b|в\s+каком\b|'
+    r'(?:(?:можешь|можно)\s+)?(?:объясни(?:ть)?|расскажи|рассказать|напомни(?:ть)?|'
+    r'поясни(?:ть)?|приведи\s+пример)\b)', re.I,
+)
+
+
+def poker_definition_query(question):
+    normalized = ' '.join(question.lower().replace('ё', 'е').split()).rstrip('?!.,')
+    match = re.fullmatch(r'(?:что такое|что значит|что означает) (.+)|(.+?)(?: —)? это', normalized)
+    if not match:
+        return None
+    term = match[1] or match[2]
+    term = POKER_TERM_ALIASES.get(term, term)
+    if term in POKER_TERMS:
+        return f'что такое {term}?'
+
+
+def is_theory_question(question):
+    question = question.strip().rstrip('?!.,')
+    return bool(poker_definition_query(question) or (
+        THEORY_QUESTION.match(question) and not PLAY.search(question) and not SHORT_PLAY.fullmatch(question)
+    ))
+
 
 def is_style_word(value):
     return isinstance(value, str) and 1 <= len(value) <= 24 and bool(WORD_PATTERN.fullmatch(value))

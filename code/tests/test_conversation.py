@@ -2,13 +2,16 @@ import io
 import json
 import sys
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'server'))
 from conversation import conversation_options, contextual_query, resolve_followup, DEFAULT_STYLE
+from pokerbench import parse
 from rag import RAG, LLM, ModelError
 from retrieval import BM25, Document, load_chat_corpus
+from table_input import describe_table
 
 
 class ConversationTests(unittest.TestCase):
@@ -43,15 +46,49 @@ class ConversationTests(unittest.TestCase):
         plans = [
             {'poker': 'что такое покер', 'general': 'Кто придумал алфавит'},
             {'poker': 'Что такое флоп?', 'general': ''},
+            {'poker': 'Что такое ривер?', 'general': 'Кто придумал алфавит?'},
         ]
         with patch.object(LLM, 'complete', side_effect=plans) as complete:
-            for question in ('Кто придумал алфавит и что такое покер?', 'Кто придумал алфавит?'):
+            for question in ('Кто придумал алфавит и что такое покер?', 'Кто придумал алфавит?',
+                             'Что такое ривер? Кто придумал алфавит?'):
                 result = rag.ask(question, history=history)
                 self.assertEqual(result['status'], 'no_sources')
                 self.assertEqual(result['sources'], [])
                 self.assertEqual(result['answer'], 'Я отвечаю на вопросы по техасскому холдему.')
-        self.assertEqual(complete.call_count, 2)
+        self.assertEqual(complete.call_count, 3)
         index.search.assert_not_called()
+
+    def test_poker_definitions_reach_the_same_sources_inside_and_outside_a_hand(self):
+        client = LLM('https://example.invalid/v1', 'test-model', 'test-key')
+        rag = RAG(BM25(load_chat_corpus()), client)
+        table = describe_table({
+            'cards': ['Ah', 'Kd', 'Jc', 'Jh', '4s', None, None], 'street': 'flop',
+            'heroPosition': 'HJ', 'opponentPosition': 'BB', 'potBb': 6,
+            'heroStackBb': None, 'opponentStackBb': None, 'bigBlind': None, 'anteBb': None,
+        })
+        hand = asdict(parse(table))
+        cases = (
+            ('Что такое ривер?', 'ривер', 'D27', 'Ривер — пятая общая карта.'),
+            ('Ривер это', 'ривер', 'D27', 'Ривер — пятая общая карта.'),
+            ('Что такое стрит', 'стрит', 'D12', 'Стрит — пять карт подряд по достоинству.'),
+            ('Что такое холд', 'холдем', 'D01', 'В холдеме у игрока две карманные карты.'),
+            ('Что такое кол?', 'колл', 'D09', 'Колл — доплата до текущей ставки.'),
+        )
+        for question, term, source, answer in cases:
+            response = {'supported': True, 'answer': answer, 'sources': [source]}
+            with self.subTest(question=question), patch.object(LLM, 'plan_turn', return_value='') as planner, \
+                    patch.object(LLM, 'complete', return_value=response) as complete:
+                outside = rag.ask(question, history=[], hand_state={})
+                inside = rag.ask(table + '\n' + question, history=[], hand_state=hand, raw_question=question)
+                self.assertEqual(inside, outside)
+                self.assertEqual(inside['answer'], answer)
+                self.assertNotIn('hand_state', inside)
+                self.assertEqual([doc['id'] for doc in inside['sources']], [source])
+                planner.assert_not_called()
+                self.assertEqual(complete.call_count, 2)
+                for call in complete.call_args_list:
+                    payload = json.loads(call.args[0][-1]['content'])
+                    self.assertEqual(payload['question'], f'что такое {term}?')
 
     def test_song_and_code_requests_are_refused_even_with_a_poker_question(self):
         index, model = Mock(), Mock()

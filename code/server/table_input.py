@@ -3,6 +3,7 @@ import math
 import re
 from decimal import Decimal
 
+from conversation import is_theory_question
 from pokerbench import (BOARD_SIZE, HERO_SEAT, POSTFLOP_ORDER, SEAT_PAIR, VILLAIN_SEAT,
                         matches_holding, normalized_seat, parse, postflop_position)
 from storage import ApiError, identifier, text
@@ -158,6 +159,8 @@ def table_question(question, table):
         raise ApiError(400, "Укажите текущий большой блайнд от 1 начального ББ.")
 
     question = text(question, 1500)
+    if is_theory_question(question):
+        return question, {"id": table_id, "state": state}
     question = opponent_question(question)
     stated = parse(question)
     conflict = conflicts_with_table(question, stated, state)
