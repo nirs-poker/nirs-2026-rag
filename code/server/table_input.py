@@ -30,6 +30,7 @@ AMOUNTS = (
     ("anteBb", "анте", " ББ"),
 )
 STATE_FIELDS = {"cards", "street", "heroPosition", "opponentPosition"} | {key for key, _, _ in AMOUNTS}
+OPTIONAL_STATE_FIELDS = {"bigBlindUnit", "cardRanks"}
 INITIAL_BB_FIELDS = {"bigBlind", "heroStackBb", "opponentStackBb"}
 
 
@@ -91,7 +92,12 @@ def describe_table(state, include_board=True):
     cards, street = state["cards"], state["street"]
     hero, opponent = state["heroPosition"], state["opponentPosition"]
     parts = [f"На {STREET_NAMES[street]}"]
-    if hand := " ".join(filter(None, cards[:2])):
+    hand = " ".join(filter(None, cards[:2]))
+    if "cardRanks" in state and not all(cards[:2]):
+        ranks = [card[0] if card else rank for card, rank in zip(cards[:2], state["cardRanks"])]
+        if all(ranks):
+            hand = "".join(ranks)
+    if hand:
         parts.append(f"у меня {hand}")
     if include_board and (board := " ".join(filter(None, cards[2:]))):
         parts.append("доска " + board)
@@ -128,7 +134,7 @@ def table_question(question, table):
     table_id = identifier(table.get("id"))
     state = table.get("state")
     include_context = table.get("includeContext", True)
-    if (not isinstance(state, dict) or set(state) - {"bigBlindUnit"} != STATE_FIELDS
+    if (not isinstance(state, dict) or set(state) - OPTIONAL_STATE_FIELDS != STATE_FIELDS
             or state.get("bigBlindUnit", "initial_bb") != "initial_bb" or type(include_context) is not bool):
         raise ApiError(400, "Некорректные данные стола.")
 
@@ -141,9 +147,18 @@ def table_question(question, table):
     selected = [card for card in cards if card is not None]
     if len(set(selected)) != len(selected):
         raise ApiError(400, "На столе повторяется одна и та же карта.")
+    ranks = state.get("cardRanks", [None] * 7)
+    if not isinstance(ranks, list) or len(ranks) != 7 or any(
+        rank is not None and (card is not None or not isinstance(rank, str) or not re.fullmatch(r"[AKQJT2-9]", rank))
+        for card, rank in zip(cards, ranks)
+    ):
+        raise ApiError(400, "Некорректные номиналы карт на столе.")
 
     street = state["street"]
-    if not isinstance(street, str) or street not in STREET_NAMES or any(cards[2 + BOARD_SIZE[street]:]):
+    if not isinstance(street, str) or street not in STREET_NAMES:
+        raise ApiError(400, "Общие карты не соответствуют улице.")
+    end = 2 + BOARD_SIZE[street]
+    if any(cards[end:]) or any(ranks[end:]):
         raise ApiError(400, "Общие карты не соответствуют улице.")
     hero, opponent = state["heroPosition"], state["opponentPosition"]
     if hero not in (*POSTFLOP_ORDER, "") or opponent not in (*POSTFLOP_ORDER, "") or hero and hero == opponent:

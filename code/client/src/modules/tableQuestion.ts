@@ -1,4 +1,4 @@
-import type { Card } from './chatTypes'
+import type { Card, Rank } from './chatTypes'
 
 export const cardSlots = [
   { name: 'hero_1', label: 'первой карты' },
@@ -12,6 +12,7 @@ export const cardSlots = [
 
 export interface TableState {
   cards: (Card | null)[]
+  cardRanks?: (Rank | null)[]
   street: 'preflop' | 'flop' | 'turn' | 'river'
   heroPosition: string
   opponentPosition: string
@@ -32,6 +33,7 @@ export function readTable(form: FormData): TableState | undefined {
   }
   const slots = cardSlots.map(({ name }) => [value(`${name}_rank`), value(`${name}_suit`)] as const)
   const cards = slots.map(([rank, suit]) => rank && suit ? `${rank}${suit}` as Card : null)
+  const cardRanks = slots.map(([rank, suit]) => rank && !suit ? rank as Rank : null)
   const started = (slot: readonly string[]) => slot.some(Boolean)
   const street = started(slots[6]) ? 'river' : started(slots[5]) ? 'turn'
     : slots.slice(2, 5).some(started) ? 'flop' : 'preflop'
@@ -43,5 +45,8 @@ export function readTable(form: FormData): TableState | undefined {
   if (!slots.some(started) && !heroPosition && !opponentPosition && potBb === null &&
       (heroStackBb === null || heroStackBb === 100) &&
       (opponentStackBb === null || opponentStackBb === 100)) return
-  return { cards, street, heroPosition, opponentPosition, potBb, bigBlind: null, bigBlindUnit: 'initial_bb', anteBb: null, heroStackBb, opponentStackBb }
+  return {
+    cards, ...(cardRanks.some(Boolean) ? { cardRanks } : {}), street, heroPosition, opponentPosition,
+    potBb, bigBlind: null, bigBlindUnit: 'initial_bb', anteBb: null, heroStackBb, opponentStackBb,
+  }
 }

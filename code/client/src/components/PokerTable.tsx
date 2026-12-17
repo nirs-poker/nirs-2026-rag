@@ -1,28 +1,31 @@
 import type { ReactNode } from 'react'
 import dealer from '../../img/dealer.png'
 import opponentImage from '../../img/opponent.png'
-import { suits, type Card, type Hand, type Suit } from '../modules/chatTypes'
+import { suits, type Card, type Hand, type Rank, type Suit } from '../modules/chatTypes'
 
-export function PlayingCard({ card, rank }: { card: Card; rank?: never } | { card?: never; rank: string }) {
+export function PlayingCard({ card, rank, hideUnknown }: (
+  { card: Card; rank?: never } | { card?: never; rank: string }
+) & { hideUnknown?: boolean }) {
   const suit = card?.[1] as Suit | undefined
   const value = card?.[0] ?? rank
   return (
     <span className={`pcard${suit === 'h' || suit === 'd' ? ' r' : ''}`} title={suit ? undefined : 'Масть не указана'}>
-      {value === 'T' ? '10' : value}<small>{suit ? suits[suit] : '?'}</small>
+      {value === 'T' ? '10' : value}{(suit || !hideUnknown) && <small>{suit ? suits[suit] : '?'}</small>}
     </span>
   )
 }
 
-export function HoleCards({ cards, holdingClass }: Pick<Hand, 'cards' | 'holdingClass'>) {
+export function HoleCards({ cards, cardRanks, holdingClass }: Pick<Hand, 'cards' | 'cardRanks' | 'holdingClass'>) {
   return cards.map((card, index) => {
     if (card) return <PlayingCard key={index} card={card} />
-    const rank = holdingClass?.[index]
+    const rank = cardRanks?.[index] ?? holdingClass?.[index]
     return rank ? <PlayingCard key={index} rank={rank} /> : <span key={index} className="slot" aria-hidden="true" />
   })
 }
 
 interface Props {
   board?: (Card | null)[]
+  boardRanks?: (Rank | null)[]
   renderBoardSlot?: (index: number) => ReactNode
   pot: ReactNode
   cards: ReactNode
@@ -32,7 +35,7 @@ interface Props {
   setup?: boolean
 }
 
-export function PokerTable({ board = [], renderBoardSlot, pot, cards, hero, opponent, dealerPosition, setup = false }: Props) {
+export function PokerTable({ board = [], boardRanks, renderBoardSlot, pot, cards, hero, opponent, dealerPosition, setup = false }: Props) {
   const streets = [
     { name: 'Флоп', from: 0, count: 3 },
     { name: 'Тёрн', from: 3, count: 1 },
@@ -51,7 +54,10 @@ export function PokerTable({ board = [], renderBoardSlot, pot, cards, hero, oppo
                   {Array.from({ length: count }, (_, index) => {
                     if (renderBoardSlot) return renderBoardSlot(from + index)
                     const card = board[from + index]
-                    return card ? <PlayingCard key={index} card={card} /> : <span key={index} className="slot" aria-hidden="true" />
+                    const rank = boardRanks?.[from + index]
+                    if (card) return <PlayingCard key={index} card={card} />
+                    if (rank) return <PlayingCard key={index} rank={rank} />
+                    return <span key={index} className="slot" aria-hidden="true" />
                   })}
                 </div>
                 <div className="street-name">{name}</div>

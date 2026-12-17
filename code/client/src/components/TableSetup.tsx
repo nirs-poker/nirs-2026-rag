@@ -1,56 +1,11 @@
 import { useState, type Ref } from 'react'
-import { positions, ranks, suits, type Suit } from '../modules/chatTypes'
+import { positions } from '../modules/chatTypes'
 import { cardSlots as slots } from '../modules/tableQuestion'
+import { CardPicker, type CardDraft } from './CardPicker'
 import { PokerTable } from './PokerTable'
 
-interface CardDraft {
-  rank: string
-  suit: Suit | ''
-}
-
-interface CardPickerProps {
-  name: string
-  label: string
-  card: CardDraft
-  otherCards: CardDraft[]
-  disabled?: boolean
-  onChange: (card: CardDraft) => void
-}
-
 const emptyCard: CardDraft = { rank: '', suit: '' }
-const suitCodes = Object.keys(suits) as Suit[]
-const complete = ({ rank, suit }: CardDraft) => Boolean(rank && suit)
-
-function CardPicker({ name, label, card: { rank, suit }, otherCards, disabled, onChange }: CardPickerProps) {
-  function taken(candidate: CardDraft) {
-    return complete(candidate) && otherCards.some(card => card.rank === candidate.rank && card.suit === candidate.suit)
-  }
-
-  function rankUnavailable(candidate: string) {
-    return suit
-      ? taken({ rank: candidate, suit })
-      : suitCodes.every(option => taken({ rank: candidate, suit: option }))
-  }
-
-  return (
-    <div className={`card-picker pcard${disabled ? ' card-picker-disabled' : ''}`}>
-      <div className="card-picker-value">
-        <span aria-hidden="true">{rank || '+'}</span>
-        <select name={`${name}_rank`} aria-label={`Ранг ${label}`} value={rank} disabled={disabled} onChange={event => onChange({ rank: event.target.value, suit })}>
-          <option value="">Выбрать ранг</option>
-          {ranks.map(option => <option key={option} disabled={rankUnavailable(option)}>{option}</option>)}
-        </select>
-      </div>
-      <div className={`card-picker-value${suit === 'h' || suit === 'd' ? ' red-suit' : ''}`}>
-        <span aria-hidden="true">{suit ? suits[suit] : '♢'}</span>
-        <select name={`${name}_suit`} aria-label={`Масть ${label}`} value={suit} disabled={disabled} onChange={event => onChange({ rank, suit: event.target.value as Suit | '' })}>
-          <option value="">Выбрать масть</option>
-          {suitCodes.map(option => <option key={option} value={option} disabled={taken({ rank, suit: option })}>{suits[option]}</option>)}
-        </select>
-      </div>
-    </div>
-  )
-}
+const filled = ({ rank }: CardDraft) => Boolean(rank)
 
 function PlayerSetup({ role, position, otherPosition, onPositionChange }: {
   role: 'hero' | 'opponent'
@@ -79,14 +34,14 @@ export function TableSetup({ showEmptyTable, formRef }: { showEmptyTable: boolea
   const [cards, setCards] = useState(() => slots.map(() => emptyCard))
   const [heroPosition, setHeroPosition] = useState('')
   const [opponentPosition, setOpponentPosition] = useState('')
-  const flopComplete = cards.slice(2, 5).every(complete)
-  const turnComplete = flopComplete && complete(cards[5])
+  const flopComplete = cards.slice(2, 5).every(filled)
+  const turnComplete = flopComplete && filled(cards[5])
 
   function updateCard(index: number, card: CardDraft) {
     setCards(previous => {
       const next = previous.map((value, position) => position === index ? card : value)
-      if (!next.slice(2, 5).every(complete)) next[5] = emptyCard
-      if (!complete(next[5])) next[6] = emptyCard
+      if (!next.slice(2, 5).every(filled)) next[5] = emptyCard
+      if (!filled(next[5])) next[6] = emptyCard
       return next
     })
   }

@@ -40,6 +40,11 @@ function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
   const boardLength = latest?.board.length ?? 0
   const street = hand.street !== undefined ? streetNames[hand.street]
     : boardLength === 5 ? 'Ривер' : boardLength === 4 ? 'Тёрн' : boardLength === 3 ? 'Флоп' : 'Префлоп'
+  const cardsLabel = hand.holdingClass ?? hand.cards.map((card, index) => {
+    if (card) return cardLabel(card)
+    const rank = hand.cardRanks?.[index]
+    return rank ? `${rank === 'T' ? '10' : rank} без масти` : 'Карта не указана'
+  }).join(' ')
   return (
     <details
       className="hand-thread"
@@ -49,8 +54,8 @@ function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
       onToggle={event => onToggle(event.currentTarget.open)}
     >
       <summary className="hand-summary">
-        <span className="hand-cards" role="img" aria-label={hand.holdingClass ?? hand.cards.map(card => card ? cardLabel(card) : 'Карта не указана').join(' ')}>
-          <HoleCards cards={hand.cards} holdingClass={hand.holdingClass} />
+        <span className="hand-cards" role="img" aria-label={cardsLabel}>
+          <HoleCards cards={hand.cards} cardRanks={hand.cardRanks} holdingClass={hand.holdingClass} />
         </span>
         <span className="hand-summary-info">
           {hand.heroPosition && hand.opponentPosition ? `${hand.heroPosition} против ${hand.opponentPosition}` : 'Раздача'}

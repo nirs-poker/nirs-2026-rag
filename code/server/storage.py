@@ -159,6 +159,7 @@ class Store:
         elif analysis.get('opponent_waiting'):
             step['opponentAction'] = 'Ещё не ходил'
         return {'id': public_id, 'cards': state['cards'][:2], 'street': state['street'],
+                **({'cardRanks': state['cardRanks']} if 'cardRanks' in state else {}),
                 'holdingClass': state.get('holdingClass') or None,
                 'heroPosition': state['heroPosition'], 'opponentPosition': state['opponentPosition'],
                 'steps': [step],

@@ -35,11 +35,12 @@ export function HandTable({ hand, sectionRef, onStep, onGoToHand }: Props) {
       </div>
       <PokerTable
         board={step.board}
+        boardRanks={hand.cardRanks?.slice(2)}
         pot={<div className="pot">
           {step.pot === null ? 'Банк не указан' : `Банк ${formatBB(step.pot)}`}
           {step.bigBlindInInitialBb !== undefined && ` · Блайнд ${step.bigBlindInInitialBb.toLocaleString('ru-RU')} нач. ББ`}
         </div>}
-        cards={<HoleCards cards={hand.cards} holdingClass={hand.holdingClass} />}
+        cards={<HoleCards cards={hand.cards} cardRanks={hand.cardRanks} holdingClass={hand.holdingClass} />}
         hero={<div><b>{hand.heroPosition ? `Вы · ${hand.heroPosition}` : 'Вы'}</b><span>{step.hero}</span></div>}
         opponent={<div><b>{hand.opponentPosition ? `Соперник · ${hand.opponentPosition}` : 'Соперник'}</b><span>{[step.opponent, step.opponentAction].filter(Boolean).join(' · ')}</span></div>}
         dealerPosition={hand.heroPosition === 'BTN' ? 'hero' : hand.opponentPosition === 'BTN' ? 'opponent' : undefined}

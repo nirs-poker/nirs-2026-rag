@@ -5,7 +5,8 @@ export const suits = { s: '♠', h: '♥', d: '♦', c: '♣' } as const
 export const positions = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 
 export type Suit = keyof typeof suits
-export type Card = `${typeof ranks[number]}${Suit}`
+export type Rank = typeof ranks[number]
+export type Card = `${Rank}${Suit}`
 
 export interface Message {
   id: string
@@ -31,6 +32,7 @@ export interface HandStep {
 export interface Hand {
   id: string
   cards: [Card | null, Card | null]
+  cardRanks?: (Rank | null)[]
   street?: '' | 'preflop' | 'flop' | 'turn' | 'river'
   holdingClass?: string | null
   heroPosition: string
