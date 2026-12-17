@@ -161,7 +161,52 @@ class DatabaseTests(unittest.TestCase):
             cur.execute('SELECT COUNT(*) AS n FROM messages')
             self.assertEqual(cur.fetchone()['n'], 0)
             cur.execute('SELECT COUNT(*) AS n FROM schema_migrations')
-            self.assertEqual(cur.fetchone()['n'], 1)
+            self.assertEqual(cur.fetchone()['n'], 2)
+
+    def test_hand_state_survives_history_window_and_resets_per_chat(self):
+        from rag import RAG
+        from retrieval import BM25
+
+        self.service.rag = RAG(BM25([]), Mock())
+        chat = self.chat()
+        other = self.chat()
+
+        def ask(chat_id, question):
+            status, body, _ = self.request('POST', f'/api/chats/{chat_id}/messages',
+                                           {'text': question, 'request_id': str(uuid.uuid4())})
+            self.assertEqual(status, 200, body)
+            return body['message']
+
+        setup = 'У меня Ah Kd, на ривере доска Jc Jh 4s 4d As, банк 21 ББ, я IP, соперник чек. Что делать?'
+        self.assertEqual(ask(chat, setup)['sources'][0]['id'], 'PB-river-0')
+        for _ in range(13):
+            ask(chat, 'Какая завтра погода?')
+        followup = ask(chat, 'А если банк 22 ББ?')
+        self.assertEqual(followup['sources'][0]['id'], 'PB-river-0')
+        self.assertEqual(ask(other, 'А если банк 22 ББ?')['sources'], [])
+        self.assertIn('новая раздача', ask(chat, 'Новая раздача')['text'].lower())
+        self.assertEqual(ask(chat, 'А если банк 22 ББ?')['sources'], [])
+
+    def test_existing_chat_recovers_a_hand_older_than_recent_messages(self):
+        from storage import Store
+
+        chat = self.chat()
+        user = int(self.user['id'])
+        store = Store(self.db)
+        setup = 'У меня Ah Kd, на ривере Jc Jh 4s 4d As, банк 21 ББ, я IP, соперник чек.'
+        def save(question):
+            turn = store.begin_turn(user, chat, str(uuid.uuid4()), question)
+            store.finish_turn(user, chat, turn, self.rag.ask.return_value)
+
+        save(setup)
+        for _ in range(13):
+            save('Что такое флеш?')
+        with self.db.transaction() as cur:
+            cur.execute('DELETE s FROM chat_hand_states s JOIN chats c ON c.id=s.chat_id WHERE c.public_id=%s', (chat,))
+        turn = store.begin_turn(user, chat, str(uuid.uuid4()), 'А если банк 22 ББ?')
+        self.assertEqual(tuple(turn['hand_state']['holding']), ('Ah', 'Kd'))
+        self.assertEqual(turn['hand_state']['pot'], 21)
+        self.assertFalse(any(row['content'] == setup for row in turn['history']))
 
     def test_login_throttle(self):
         for _ in range(10):

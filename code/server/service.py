@@ -73,7 +73,8 @@ class Service:
                 if 'cached' in turn:
                     return 200, turn['cached'], []
                 try:
-                    result = self.rag.ask(payload['text'].strip(), history=turn['history'], style=turn['style'])
+                    result = self.rag.ask(payload['text'].strip(), history=turn['history'], style=turn['style'],
+                                          hand_state=turn['hand_state'])
                 except Exception:
                     self.store.finish_turn(user['id'], chat_id, turn)
                     raise
