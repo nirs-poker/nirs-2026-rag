@@ -7,6 +7,9 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
+from dataclasses import asdict
+
+from pokerbench import recover_hand, starts_hand
 
 
 class ApiError(Exception):
@@ -191,6 +194,27 @@ class Store:
                 cur.execute('UPDATE chats SET style=%s WHERE id=%s', (json.dumps(validate_style(style)), chat['id']))
             return self.chat(self.owned(cur, user, public_id))
 
+    @staticmethod
+    def load_hand_state(cur, chat_id, before):
+        cur.execute('SELECT state FROM chat_hand_states WHERE chat_id=%s', (chat_id,))
+        row = cur.fetchone()
+        if row:
+            return decode_json(row['state'])
+        # Older chats may have a hand before the bounded model history.
+        messages = []
+        while True:
+            cur.execute("SELECT id,text FROM messages FORCE INDEX (ix_messages_chat_id)"
+                        " WHERE chat_id=%s AND id<%s AND role='user' AND status='done'"
+                        " ORDER BY id DESC LIMIT 100", (chat_id, before))
+            rows = cur.fetchall()
+            for item in rows:
+                messages.append({'role': 'user', 'content': item['text']})
+                if starts_hand(item['text']):
+                    return asdict(recover_hand(reversed(messages)))
+            if len(rows) < 100:
+                return asdict(recover_hand(reversed(messages)))
+            before = rows[-1]['id']
+
     def begin_turn(self, user, public_id, request_id, question):
         request_id, question = identifier(request_id), text(question, 1500)
         with self.db.transaction() as cur:
@@ -222,7 +246,8 @@ class Store:
             history = [{'role': 'assistant' if row['role'] == 'bot' else 'user', 'content': row['text'][:1500]} for row in reversed(cur.fetchall()) if row['role'] == 'bot' or row['status'] == 'done']
             while sum(len(row['content']) for row in history) > 8000:
                 history.pop(0)
-            return {'lease': lease, 'message_id': message_id, 'history': history, 'style': decode_json(chat['style'])}
+            return {'lease': lease, 'message_id': message_id, 'history': history, 'style': decode_json(chat['style']),
+                    'hand_state': self.load_hand_state(cur, chat['id'], message_id)}
 
     def finish_turn(self, user, public_id, turn, result=None):
         with self.db.transaction() as cur:
@@ -238,6 +263,9 @@ class Store:
                         (chat['id'], reply_id, turn['message_id'], result['answer'], result['status'], json.dumps(result['sources'], ensure_ascii=False)))
             if 'style' in result:
                 cur.execute('UPDATE chats SET style=%s WHERE id=%s', (json.dumps(result['style']), chat['id']))
+            hand_state = json.dumps(result.get('hand_state', turn['hand_state']))
+            cur.execute('INSERT INTO chat_hand_states(chat_id,state) VALUES(%s,%s)'
+                        ' ON DUPLICATE KEY UPDATE state=%s', (chat['id'], hand_state, hand_state))
             cur.execute("UPDATE messages SET status='done' WHERE id=%s", (turn['message_id'],))
             cur.execute('SELECT * FROM messages WHERE id=%s', (turn['message_id'],))
             question = self.message(cur.fetchone())

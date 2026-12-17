@@ -1,7 +1,7 @@
 """Resolve chat hand descriptions against the PokerBench training splits."""
 import csv
 import re
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from functools import lru_cache
 from itertools import permutations
 from pathlib import Path
@@ -111,24 +111,37 @@ def merge(previous, current):
                 previous.unsupported or current.unsupported)
 
 
-def situation(question, history):
-    current = parse(question)
-    prior = Hand()
+def load_hand(state):
+    if not state:
+        return Hand()
+    return Hand(**{**state, "holding": tuple(state["holding"]), "board": tuple(state["board"]),
+                   "move": tuple(state["move"]) if state["move"] else None})
+
+
+def starts_hand(text):
+    return bool(RESET.search(text) or parse(text).holding and not FOLLOWUP.search(text))
+
+
+def recover_hand(history):
+    hand = Hand()
     for message in history:
-        if message["role"] != "user":
-            continue
-        text = message["content"]
-        fields = parse(text)
-        if RESET.search(text) or fields.holding and not FOLLOWUP.search(text):
-            prior = fields
-        elif FOLLOWUP.search(text) or fields.board or fields.pot is not None or fields.move:
-            prior = merge(prior, fields)
-    has_fields = bool(current.holding or current.board or current.pot is not None or current.move or current.line)
-    if not (PLAY.search(question) and (has_fields or prior.holding)
+        if message["role"] == "user":
+            hand = situation(message["content"], (), hand) or hand
+    return hand
+
+
+def situation(question, history, prior=None):
+    current = parse(question)
+    prior = recover_hand(history) if prior is None else prior
+    if RESET.search(question):
+        return current
+    has_fields = bool(current.holding or current.board or current.pot is not None or current.move or current.line or current.position)
+    if not (current.holding and HERO.search(question)
+            or PLAY.search(question) and (has_fields or prior.holding)
             or current.pot is not None and current.move
             or prior.holding and (has_fields or FOLLOWUP.search(question) and current.street)):
         return None
-    if RESET.search(question) or (current.holding and not FOLLOWUP.search(question)):
+    if current.holding and not FOLLOWUP.search(question):
         return current
     return merge(prior, current)
 
@@ -196,19 +209,26 @@ def lookup(hand, root=DATA):
     return list(matches.values()), True
 
 
-def analyse(question, history):
-    hand = situation(question, history)
+def analyse(question, history, prior=None):
+    hand = situation(question, history, prior)
     if hand is None:
         return None
 
-    def reply(text, source=None):
-        return {"status": "ok" if source else "no_sources", "answer": text,
-                "sources": [source] if source else [], "retrieved": []}
+    def reply(text, source=None, save_hand=True):
+        result = {"status": "ok" if source else "no_sources", "answer": text,
+                  "sources": [source] if source else [], "retrieved": []}
+        if save_hand:
+            result["hand_state"] = asdict(hand)
+        return result
+
+    if RESET.search(question) and hand == Hand():
+        return {"status": "style_updated", "answer": "Начата новая раздача. Укажите карты и ситуацию за столом.",
+                "sources": [], "retrieved": [], "hand_state": asdict(hand)}
 
     if hand.unsupported:
         return reply("Эта база разбора предназначена для безлимитного техасского холдема.")
     if len(set(hand.holding + hand.board)) != len(hand.holding + hand.board):
-        return reply("Одна из карт указана дважды. Уточните карты руки и доски.")
+        return reply("Одна из карт указана дважды. Уточните карты руки и доски.", save_hand=False)
     missing = []
     if len(hand.holding) != 2:
         missing.append("две карманные карты, например Ah Qd")

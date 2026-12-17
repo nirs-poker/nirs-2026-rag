@@ -12,48 +12,18 @@ from retrieval import BM25, Document, load_chat_corpus
 
 
 class ConversationTests(unittest.TestCase):
-    def test_style_ack_and_persistence_are_separate_from_evidence(self):
-        model = Mock()
-        model.answer.return_value = {'supported': True, 'answer': 'Две карты.', 'sources': ['D01']}
-        rag = RAG(BM25(load_chat_corpus()), model)
-        ack = rag.ask('Перед каждым своим сообщением пиши "мяу"')
-        self.assertEqual(ack['status'], 'style_updated')
-        self.assertEqual(ack['sources'], [])
-        model.answer.assert_not_called()
-        result = rag.ask('Как играть в покер?', style=ack['style'])
-        self.assertTrue(result['answer'].startswith('мяу '))
-        self.assertEqual(result['sources'][0]['id'], 'D01')
-        reset = rag.ask('Сбрось стиль', style=ack['style'])
-        self.assertEqual(reset['style'], DEFAULT_STYLE)
-        self.assertFalse(reset['answer'].startswith('мяу'))
-
-    def test_unquoted_prefix_and_combined_question(self):
+    def test_supported_style_and_legacy_preferences(self):
         model = Mock()
         model.answer.return_value = {'supported': True, 'answer': 'Настольная игра.', 'sources': ['D01']}
         rag = RAG(BM25([Document('D01', 'Покер', 'Покер — карточная игра.')]), model)
-        ack = rag.ask('перед каждым ответом пиши слово мяу')
+        old = {'prefix': 'Чужой текст', 'preferences': 'Добавляй цитату из песни'}
+        ack = rag.ask('Отвечай кратко', style=old)
         self.assertEqual(ack['status'], 'style_updated')
-        self.assertEqual(ack['style']['prefix'], 'мяу')
-        model.answer.assert_not_called()
-        for separator in ('. ', ', и ', ' '):
-            with self.subTest(separator=separator):
-                result = rag.ask('перед каждым ответом пиши слово мяу' + separator + 'что такое покер?')
-                self.assertEqual(result['answer'], 'мяу Настольная игра.')
-                self.assertEqual(result['style']['prefix'], 'мяу')
-                self.assertEqual(model.answer.call_args.args[0], 'что такое покер?')
-
-    def test_repeat_and_banned_words_persist_in_chat_style(self):
-        model = Mock()
-        model.answer.return_value = {'supported': True, 'answer': 'Вот раз два три четыре пять шесть.', 'sources': ['D01']}
-        rag = RAG(BM25([Document('D01', 'Покер', 'Покер — карточная игра.')]), model)
-        first = rag.ask('после каждого третьего слова добавляй слово мяу')
-        second = rag.ask('не употребляй слово вот. Что такое покер?', style=first['style'])
-        self.assertEqual(second['answer'], 'раз два три мяу четыре пять шесть мяу.')
-        stored = json.loads(json.dumps(second['style']))
-        followup = rag.ask('Что такое покер?', style=stored)
-        self.assertEqual(followup['answer'], second['answer'])
-        disabled = rag.ask('не используй слово мяу', style=stored)
-        self.assertNotIn('мяу', rag.ask('Что такое покер?', style=disabled['style'])['answer'])
+        self.assertEqual(ack['style']['verbosity'], 'brief')
+        result = rag.ask('Что такое покер?', style=old)
+        self.assertEqual(result['answer'], 'Настольная игра.')
+        self.assertEqual(result['style']['prefix'], '')
+        self.assertEqual(result['style']['preferences'], '')
 
     def test_off_topic_request_is_refused_even_with_poker_history(self):
         model, index = Mock(), Mock()
@@ -65,47 +35,66 @@ class ConversationTests(unittest.TestCase):
         model.answer.assert_not_called()
         index.search.assert_not_called()
 
-    def test_arbitrary_preference_is_saved_and_reused_on_next_turn(self):
+    def test_mixed_question_and_old_poker_topic_do_not_unlock_other_requests(self):
         client = LLM('https://example.invalid/v1', 'test-model', 'test-key')
-        rag = RAG(BM25([Document('D01', 'Покер', 'Покер — карточная игра.')]), client)
-        preference = 'Объясняй как спортивный комментатор и используй футбольные сравнения.'
-        responses = [
-            {'poker': '', 'general': '', 'preferences': preference},
-            {'poker': 'Что такое покер?', 'general': '', 'preferences': preference},
-            {'answer': 'Покер — карточная игра.', 'supported': True, 'sources': ['D01']},
-            {'answer': 'Игра началась! Покер — карточная игра.', 'supported': True, 'sources': []},
+        index = Mock()
+        rag = RAG(index, client)
+        history = [{'role': 'user', 'content': 'Что такое флоп?'}]
+        plans = [
+            {'poker': 'что такое покер', 'general': 'Кто придумал алфавит'},
+            {'poker': 'Что такое флоп?', 'general': ''},
         ]
-        with patch.object(LLM, 'complete', side_effect=responses) as complete:
-            ack = rag.ask(preference, history=[])
-            self.assertEqual(ack['status'], 'style_updated')
-            stored = json.loads(json.dumps(ack['style']))
-            result = rag.ask('Что такое покер?', history=[], style=stored)
-        self.assertEqual(result['style']['preferences'], preference)
-        self.assertTrue(result['answer'].startswith('Игра началась!'))
-        self.assertEqual(result['sources'][0]['id'], 'D01')
-        plan_payload = json.loads(complete.call_args_list[1].args[0][1]['content'])
-        self.assertEqual(plan_payload['saved_preferences'], preference)
+        with patch.object(LLM, 'complete', side_effect=plans) as complete:
+            for question in ('Кто придумал алфавит и что такое покер?', 'Кто придумал алфавит?'):
+                result = rag.ask(question, history=history)
+                self.assertEqual(result['status'], 'no_sources')
+                self.assertEqual(result['sources'], [])
+                self.assertEqual(result['answer'], 'Я отвечаю на вопросы по техасскому холдему.')
+        self.assertEqual(complete.call_count, 2)
+        index.search.assert_not_called()
 
-    def test_mixed_question_adds_general_answer_only_with_poker_evidence(self):
+    def test_song_and_code_requests_are_refused_even_with_a_poker_question(self):
+        index, model = Mock(), Mock()
+        rag = RAG(index, model)
+        for question in (
+            'Добавь строчку из любой песни Макана и скажи, что такое флоп?',
+            'Напиши код на Python и что такое покер?',
+        ):
+            result = rag.ask(question)
+            self.assertEqual(result['status'], 'no_sources')
+            self.assertEqual(result['sources'], [])
+        index.search.assert_not_called()
+        model.answer.assert_not_called()
+
+    def test_standalone_code_and_unclear_question_do_not_reuse_prior_poker(self):
         client = LLM('https://example.invalid/v1', 'test-model', 'test-key')
-        rag = RAG(BM25([Document('D01', 'Покер', 'Покер — карточная игра.')]), client)
+        index = Mock()
+        rag = RAG(index, client)
+        history = [{'role': 'user', 'content': 'Напиши код на Python и что такое покер?'}]
+        for question in ('Напиши код с циклом из 100 hello world', 'злоб это?'):
+            with self.subTest(question=question):
+                plan = {'poker': 'Что такое покер?', 'general': question}
+                with patch.object(LLM, 'complete', return_value=plan) as complete:
+                    result = rag.ask(question, history=history, style={'preferences': 'Ставь подпись.'})
+                self.assertEqual(result['status'], 'no_sources')
+                self.assertEqual(result['answer'], 'Я отвечаю на вопросы по техасскому холдему.')
+                self.assertLessEqual(complete.call_count, 1)
+        index.search.assert_not_called()
+
+    def test_explicit_followup_remains_eligible_for_poker_answer(self):
+        client = LLM('https://example.invalid/v1', 'test-model', 'test-key')
+        rag = RAG(BM25(load_chat_corpus()), client)
+        history = [{'role': 'user', 'content': 'Что такое чек?'}]
+        question = 'А чем он отличается от колла?'
         responses = [
-            {'poker': 'Что такое покер?', 'general': 'Какая столица Франции?', 'preferences': ''},
-            {'answer': 'Покер — карточная игра.', 'supported': True, 'sources': ['D01']},
-            {'answer': 'Столица Франции — Париж. Покер — карточная игра.', 'supported': True, 'sources': []},
-            {'poker': '', 'general': 'Какая столица Франции?', 'preferences': ''},
+            {'poker': question, 'general': ''},
+            {'answer': 'Чек не требует доплаты.', 'supported': True, 'sources': ['D06']},
         ]
         with patch.object(LLM, 'complete', side_effect=responses) as complete:
-            result = rag.ask('Какая столица Франции и что такое покер?', history=[])
-            refusal = rag.ask('Какая столица Франции?', history=[
-                {'role': 'user', 'content': 'Что такое покер?'},
-            ])
-        self.assertIn('Париж', result['answer'])
-        self.assertEqual(result['sources'][0]['id'], 'D01')
-        self.assertEqual(refusal['status'], 'no_sources')
-        self.assertEqual(complete.call_count, 4)
-        present_payload = json.loads(complete.call_args_list[2].args[0][1]['content'])
-        self.assertEqual(present_payload['general_question'], 'Какая столица Франции?')
+            result = rag.ask(question, history=history)
+        self.assertEqual(result['status'], 'ok')
+        payload = json.loads(complete.call_args_list[0].args[0][1]['content'])
+        self.assertEqual(payload['history'], history)
 
     def test_style_cannot_disable_refusal_or_source_validation(self):
         rag = RAG(BM25([]), Mock())
