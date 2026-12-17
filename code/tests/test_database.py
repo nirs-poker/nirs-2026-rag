@@ -211,11 +211,15 @@ class DatabaseTests(unittest.TestCase):
             cur.execute('SELECT h.id,h.state FROM hands h JOIN chats c ON c.id=h.chat_id WHERE c.public_id=%s', (table_chat,))
             hands = cur.fetchall()
             self.assertEqual(len(hands), 1)
-            self.assertEqual(json.loads(hands[0]['state']), table['state'])
+            state = json.loads(hands[0]['state'])
+            self.assertEqual(state.pop('analysis')['pot'], 22)
+            self.assertEqual(state, table['state'])
             cur.execute('SELECT m.hand_id FROM messages m JOIN chats c ON c.id=m.chat_id WHERE c.public_id=%s', (table_chat,))
             self.assertEqual([row['hand_id'] for row in cur.fetchall()], [hands[0]['id']] * 4)
             cur.execute('SELECT m.hand_id FROM messages m JOIN chats c ON c.id=m.chat_id WHERE c.public_id=%s', (manual_chat,))
-            self.assertEqual([row['hand_id'] for row in cur.fetchall()], [None, None])
+            ids = [row['hand_id'] for row in cur.fetchall()]
+            self.assertIsNotNone(ids[0])
+            self.assertEqual(ids, [ids[0], ids[0]])
 
     def test_saved_table_reopens_and_keeps_followups_in_its_thread(self):
         from rag import RAG
@@ -300,21 +304,53 @@ class DatabaseTests(unittest.TestCase):
         chat = self.chat()
         other = self.chat()
 
-        def ask(chat_id, question):
+        def ask(chat_id, question, hand=None):
             status, body, _ = self.request('POST', f'/api/chats/{chat_id}/messages',
-                                           {'text': question, 'request_id': str(uuid.uuid4())})
+                                           {'text': question, 'request_id': str(uuid.uuid4()), 'hand_id': hand})
             self.assertEqual(status, 200, body)
             return body['message']
 
         setup = 'У меня Ah Kd, на ривере доска Jc Jh 4s 4d As, банк 21 ББ, я IP, соперник чек. Что делать?'
         self.assertEqual(ask(chat, setup)['sources'][0]['id'], 'PB-river-0')
+        hand = self.request('GET', f'/api/chats/{chat}')[1]['hands'][0]['id']
         for _ in range(13):
-            ask(chat, 'Какая завтра погода?')
-        followup = ask(chat, 'А если банк 22 ББ?')
+            ask(chat, 'Какая завтра погода?', hand)
+        followup = ask(chat, 'А если банк 22 ББ?', hand)
         self.assertEqual(followup['sources'][0]['id'], 'PB-river-0')
         self.assertEqual(ask(other, 'А если банк 22 ББ?')['sources'], [])
         self.assertIn('новая раздача', ask(chat, 'Новая раздача')['text'].lower())
         self.assertEqual(ask(chat, 'А если банк 22 ББ?')['sources'], [])
+
+    def test_text_situation_creates_table_and_asks_for_bank_after_raise(self):
+        from rag import RAG
+        from retrieval import BM25
+
+        self.service.rag = RAG(BM25([]), Mock())
+        chat_path = '/api/chats/' + self.chat()
+
+        def send(question, hand=None):
+            status, body, _ = self.request('POST', chat_path + '/messages', {
+                'request_id': str(uuid.uuid4()), 'text': question, 'hand_id': hand})
+            self.assertEqual(status, 200, body)
+            return body
+
+        self.assertNotIn('hand', send('Реши уравнение x + 2 = 4'))
+        opening = send('У меня АК одномастные, я на BB соперник на SB общий банк 3 ББ от малого и большого баланда, '
+                       'у меня 30ББ у соперника 60ББ, соперник сделал рейз 20 ББ, моё действие')
+        hand = opening['hand']
+        self.assertEqual((hand['holdingClass'], hand['cards'], hand['street']), ('AKs', [None, None], 'preflop'))
+        self.assertEqual((hand['heroPosition'], hand['opponentPosition']), ('BB', 'SB'))
+        self.assertEqual(hand['steps'][0]['opponentAction'], 'Рейз 20 ББ')
+        self.assertIn('банк в ББ после действия соперника', opening['message']['text'])
+        self.assertIn('после действия соперника', send('Реши', hand['id'])['message']['text'])
+        refusal = send('Реши уравнение x + 2 = 4', hand['id'])
+        self.assertEqual(refusal['message']['text'], 'Я отвечаю на вопросы по техасскому холдему.')
+        continued = send('Банк 22 ББ', hand['id'])
+        self.assertEqual(continued['hand']['steps'][0]['pot'], 22)
+        self.assertTrue(continued['message']['sources'])
+        loaded = self.request('GET', chat_path)[1]
+        self.assertEqual(loaded['selectedHandId'], hand['id'])
+        self.assertEqual(len(loaded['hands'][0]['messages']), 8)
 
     def test_existing_chat_recovers_a_hand_older_than_recent_messages(self):
         from storage import Store

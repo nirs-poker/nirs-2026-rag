@@ -3,7 +3,7 @@ import math
 import re
 from decimal import Decimal
 
-from pokerbench import BOARD_SIZE, parse
+from pokerbench import BOARD_SIZE, matches_holding, parse
 from storage import ApiError, identifier, text
 
 
@@ -19,7 +19,7 @@ PAIR_RANKS = dict(zip("тузов королей дам валетов деся�
 HOLDING_PAIR = re.compile(r"\b(?:у меня|держу|на руках)\s+(?:два|две|пара)\s+(туза|короля|дамы|валета|" + "|".join(PAIR_RANKS) + r")\b")
 PAIR_RANKS.update(туза="A", короля="K", дамы="Q", валета="J")
 SHORT_MOVE = re.compile(
-    r"(?:чек|колл|бет|ставка|рейз|олл[- ]?ин)(?:\s+(?:до\s+)?\d+(?:[.,]\d+)?\s*(?:бб|bb)?)?[.!]?",
+    r"(?:чек|колл?|бет|ставка|рейз|олл?[- ]?ин)(?:\s+(?:до\s+)?\d+(?:[.,]\d+)?\s*(?:бб|bb)?)?[.!]?",
     re.I,
 )
 STACK_MENTIONS = (
@@ -62,6 +62,8 @@ def conflicts_with_table(question, stated, state):
     position = table_position(street, hero, opponent)
     if stated.street and stated.street != street:
         return True
+    if stated.pot_before_move and state["potBb"]:
+        return True
     if stated.pot is not None and state["potBb"] and stated.pot != state["potBb"]:
         return True
     for key, names in STACK_MENTIONS:
@@ -85,6 +87,8 @@ def conflicts_with_table(question, stated, state):
 
     hand = set(filter(None, cards[:2]))
     if hand and stated.holding and len(hand | set(stated.holding)) > 2:
+        return True
+    if len(hand) == 2 and stated.holding_class and not matches_holding(tuple(hand), stated.holding_class):
         return True
     pair = HOLDING_PAIR.search(question.lower().replace("ё", "е"))
     if pair and any(card[0] != PAIR_RANKS[pair[1]] for card in hand):
@@ -120,6 +124,19 @@ def describe_table(state, include_board=True):
     return ", ".join(parts) + "."
 
 
+def opponent_question(question):
+    return "Соперник " + question if SHORT_MOVE.fullmatch(question) else question
+
+
+def text_table_state(hand):
+    cards = list(hand.holding) + [None] * (2 - len(hand.holding))
+    board = list(hand.board[:5]) + [None] * (5 - len(hand.board))
+    return {"fromText": True, "cards": cards + board, "street": hand.street,
+            "holdingClass": hand.holding_class, "heroPosition": hand.hero_seat or hand.position,
+            "opponentPosition": hand.opponent_seat, "potBb": hand.pot, "bigBlind": None, "anteBb": None,
+            "heroStackBb": hand.hero_stack, "opponentStackBb": hand.opponent_stack, "lastMove": hand.move}
+
+
 def table_question(question, table):
     if not isinstance(table, dict) or set(table) - {"id", "state", "includeContext"}:
         raise ApiError(400, "Некорректные данные стола.")
@@ -153,12 +170,11 @@ def table_question(question, table):
             continue
         if type(amount) not in (int, float) or (isinstance(amount, float) and not math.isfinite(amount)) or amount < 0:
             raise ApiError(400, "Некорректные числовые параметры стола.")
-    if state.get("bigBlindUnit") == "initial_bb" and (state["bigBlind"] is None or state["bigBlind"] < 1):
+    if state.get("bigBlindUnit") == "initial_bb" and state["bigBlind"] is not None and state["bigBlind"] < 1:
         raise ApiError(400, "Укажите текущий большой блайнд от 1 начального ББ.")
 
     question = text(question, 1500)
-    if SHORT_MOVE.fullmatch(question):
-        question = "Соперник " + question
+    question = opponent_question(question)
     stated = parse(question)
     conflict = conflicts_with_table(question, stated, state)
     if include_context or conflict:

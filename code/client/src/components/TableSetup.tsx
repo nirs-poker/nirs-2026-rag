@@ -119,9 +119,7 @@ export function TableSetup({ showEmptyTable, formRef }: { showEmptyTable: boolea
           renderBoardSlot={index => renderCard(index + 2)}
           pot={(
             <div className="pot setup-pot">
-              <label title="Банк в текущих ББ">Банк <input type="number" name="pot" min="0" step="0.01" /></label>
-              <label title="Текущий большой блайнд в начальных ББ">Блайнд <input type="number" name="big_blind" aria-label="Текущий большой блайнд в начальных ББ" min="1" step="0.01" defaultValue={1} /> нач. ББ</label>
-              <label title="Анте в текущих ББ">Анте <input type="number" name="ante" min="0" step="0.01" defaultValue={0} /></label>
+              <label title="Банк прямо перед вашим ходом">Банк <input type="number" name="pot" aria-label="Банк в текущих ББ" min="0" step="0.01" /> ББ</label>
             </div>
           )}
           cards={<>{renderCard(0)}{renderCard(1)}</>}

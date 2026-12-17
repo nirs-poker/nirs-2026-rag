@@ -23,6 +23,7 @@ export interface HandStep {
   board: (Card | null)[]
   pot: number | null
   bigBlindInInitialBb?: number
+  opponentAction?: string
   hero: string
   opponent: string
 }
@@ -30,7 +31,8 @@ export interface HandStep {
 export interface Hand {
   id: string
   cards: [Card | null, Card | null]
-  street?: 'preflop' | 'flop' | 'turn' | 'river'
+  street?: '' | 'preflop' | 'flop' | 'turn' | 'river'
+  holdingClass?: string | null
   heroPosition: string
   opponentPosition: string
   steps: HandStep[]

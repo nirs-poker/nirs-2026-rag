@@ -27,7 +27,7 @@ function MessageList({ messages, onRetry }: { messages: Message[]; onRetry?: (me
   ))
 }
 
-const streetNames = { preflop: 'Префлоп', flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' }
+const streetNames = { '': 'Улица не указана', preflop: 'Префлоп', flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' }
 
 function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
   hand: Hand
@@ -38,7 +38,7 @@ function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
 }) {
   const latest = hand.steps.at(-1)
   const boardLength = latest?.board.length ?? 0
-  const street = hand.street ? streetNames[hand.street]
+  const street = hand.street !== undefined ? streetNames[hand.street]
     : boardLength === 5 ? 'Ривер' : boardLength === 4 ? 'Тёрн' : boardLength === 3 ? 'Флоп' : 'Префлоп'
   return (
     <details
@@ -49,8 +49,8 @@ function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
       onToggle={event => onToggle(event.currentTarget.open)}
     >
       <summary className="hand-summary">
-        <span className="hand-cards" role="img" aria-label={hand.cards.map(card => card ? cardLabel(card) : 'Карта не указана').join(' ')}>
-          {hand.cards.map((card, index) => card ? <PlayingCard key={index} card={card} /> : <span key={index} className="slot" aria-hidden="true" />)}
+        <span className="hand-cards" role="img" aria-label={hand.holdingClass ?? hand.cards.map(card => card ? cardLabel(card) : 'Карта не указана').join(' ')}>
+          {hand.holdingClass || hand.cards.map((card, index) => card ? <PlayingCard key={index} card={card} /> : <span key={index} className="slot" aria-hidden="true" />)}
         </span>
         <span className="hand-summary-info">
           {hand.heroPosition && hand.opponentPosition ? `${hand.heroPosition} против ${hand.opponentPosition}` : 'Раздача'}

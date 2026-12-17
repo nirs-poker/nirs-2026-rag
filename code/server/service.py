@@ -74,9 +74,11 @@ class Service:
                     return 200, turn['cached'], []
                 question = turn['question']
                 from_table_only = turn['hand_id'] is not None and question.startswith(TABLE_CLARIFICATION)
+                attached = {'raw_question': payload['text']} if turn['hand_id'] is not None else {}
                 try:
                     result = self.rag.ask(question.strip(), history=[] if from_table_only else turn['history'],
-                                          style=turn['style'], hand_state={} if from_table_only else turn['hand_state'])
+                                          style=turn['style'], hand_state={} if from_table_only else turn['hand_state'],
+                                          **attached)
                 except Exception:
                     self.store.finish_turn(user['id'], chat_id, turn)
                     raise

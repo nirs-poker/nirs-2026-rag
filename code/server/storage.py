@@ -141,9 +141,16 @@ class Store:
 
         step = {'label': '', 'board': state['cards'][2:], 'pot': state['potBb'],
                 'hero': stack(state['heroStackBb']), 'opponent': stack(state['opponentStackBb'])}
-        if initial_bb:
+        if initial_bb and state['bigBlind'] is not None:
             step['bigBlindInInitialBb'] = state['bigBlind']
+        if move := state.get('lastMove'):
+            kind, amount = move
+            names = {'first': 'Ещё не ходил', 'raise': 'Рейз', 'bet': 'Ставка', 'call': 'Колл',
+                     'check': 'Чек', 'allin': 'Олл-ин', 'fold': 'Фолд'}
+            if kind in names:
+                step['opponentAction'] = names[kind] + (f' {amount:g} ББ' if amount is not None else '')
         return {'id': public_id, 'cards': state['cards'][:2], 'street': state['street'],
+                'holdingClass': state.get('holdingClass') or None,
                 'heroPosition': state['heroPosition'], 'opponentPosition': state['opponentPosition'],
                 'steps': [step],
                 'stepIndex': 0, 'open': True, 'messages': []}
@@ -257,7 +264,7 @@ class Store:
             before = rows[-1]['id']
 
     def begin_turn(self, user, public_id, request_id, question, table=None, selected_hand=None):
-        from table_input import STREET_TITLES, describe_table, table_question
+        from table_input import STREET_TITLES, describe_table, opponent_question, table_question
         from pokerbench import parse
 
         request_id, question = identifier(request_id), text(question, 1500)
@@ -278,8 +285,12 @@ class Store:
                 if not hand and table is None:
                     raise ApiError(404, 'Раздача не найдена.')
                 if table is None and (not message or message['text'] != question):
-                    question, _ = table_question(question, {'id': hand['public_id'],
-                        'state': decode_json(hand['state']), 'includeContext': False})
+                    saved = decode_json(hand['state'])
+                    if saved.get('fromText'):
+                        question = opponent_question(question)
+                    else:
+                        question, _ = table_question(question, {'id': hand['public_id'],
+                            'state': {key: value for key, value in saved.items() if key != 'analysis'}, 'includeContext': False})
             elif message and message['hand_id'] is not None:
                 cur.execute('SELECT id,public_id,state FROM hands WHERE chat_id=%s AND id=%s', (chat['id'], message['hand_id']))
                 hand = cur.fetchone()
@@ -324,8 +335,10 @@ class Store:
             history = [{'role': 'assistant' if row['role'] == 'bot' else 'user', 'content': row['text'][:1500]} for row in reversed(cur.fetchall()) if row['role'] == 'bot' or row['status'] == 'done']
             while sum(len(row['content']) for row in history) > 8000:
                 history.pop(0)
-            hand_state = self.load_hand_state(cur, chat['id'], message_id, hand_id)
-            if snapshot and not hand_state['street']:
+            hand_state = snapshot.get('analysis') if snapshot else None
+            if hand_state is None:
+                hand_state = self.load_hand_state(cur, chat['id'], message_id, hand_id)
+            if snapshot and not hand_state['street'] and not snapshot.get('fromText'):
                 hand_state = asdict(parse(describe_table(snapshot)))
             return {'lease': lease, 'message_id': message_id, 'hand_id': hand_id, 'hand': hand,
                     'question': question, 'history': history, 'style': decode_json(chat['style']),
@@ -338,6 +351,9 @@ class Store:
         return response
 
     def finish_turn(self, user, public_id, turn, result=None):
+        from pokerbench import describes_table, load_hand, parse
+        from table_input import text_table_state
+
         with self.db.transaction() as cur:
             chat = self.owned(cur, user, public_id, True)
             if chat['pending_token'] != turn['lease']:
@@ -346,14 +362,39 @@ class Store:
             if result is None:
                 cur.execute("UPDATE messages SET status='error' WHERE id=%s", (turn['message_id'],))
                 return None
+            hand = turn['hand']
+            hand_id = turn['hand_id']
+            analysis = result.get('hand_state')
+            if analysis is not None:
+                parsed = load_hand(analysis)
+                snapshot = decode_json(hand['state']) if hand else None
+                if hand is None and not parsed.unsupported:
+                    current = parse(turn['question'])
+                    if describes_table(turn['question'], current):
+                        snapshot = text_table_state(parsed)
+                        snapshot['analysis'] = analysis
+                        hand_public_id = str(uuid.uuid4())
+                        state = json.dumps(snapshot, ensure_ascii=False)
+                        cur.execute('INSERT INTO hands(chat_id,public_id,state) VALUES(%s,%s,%s)',
+                                    (chat['id'], hand_public_id, state))
+                        hand_id = cur.lastrowid
+                        hand = {'id': hand_id, 'public_id': hand_public_id, 'state': state}
+                        cur.execute('UPDATE messages SET hand_id=%s WHERE id=%s', (hand_id, turn['message_id']))
+                elif hand and not parsed.unsupported and (parsed.holding or parsed.holding_class or parsed.street):
+                    if snapshot.get('fromText'):
+                        snapshot = text_table_state(parsed)
+                    snapshot['analysis'] = analysis
+                    state = json.dumps(snapshot, ensure_ascii=False)
+                    cur.execute('UPDATE hands SET state=%s WHERE id=%s', (state, hand_id))
+                    hand = {**hand, 'state': state}
             reply_id = str(uuid.uuid4())
             cur.execute("INSERT INTO messages(chat_id,hand_id,client_id,reply_to,role,text,status,sources)"
                         " VALUES(%s,%s,%s,%s,'bot',%s,%s,%s)",
-                        (chat['id'], turn['hand_id'], reply_id, turn['message_id'], result['answer'],
+                        (chat['id'], hand_id, reply_id, turn['message_id'], result['answer'],
                          result['status'], json.dumps(result['sources'], ensure_ascii=False)))
             if 'style' in result:
                 cur.execute('UPDATE chats SET style=%s WHERE id=%s', (json.dumps(result['style']), chat['id']))
-            if turn['hand_id'] is None:
+            if hand_id is None:
                 hand_state = json.dumps(result.get('hand_state', turn['hand_state']))
                 cur.execute('INSERT INTO chat_hand_states(chat_id,state) VALUES(%s,%s)'
                             ' ON DUPLICATE KEY UPDATE state=%s', (chat['id'], hand_state, hand_state))
@@ -362,4 +403,4 @@ class Store:
             question = cur.fetchone()
             reply = {'client_id': reply_id, 'role': 'bot', 'text': result['answer'],
                      'sources': result['sources'], 'status': result['status']}
-            return self.turn_response(self.owned(cur, user, public_id), question, reply, turn['hand'])
+            return self.turn_response(self.owned(cur, user, public_id), question, reply, hand)

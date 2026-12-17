@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 
 from pokerbench import analyse, situation, parse, lookup
-from rag import RAG
+from rag import LLM, RAG
 
 
 RIVER = "У меня Ah Kd, на ривере доска Jc Jh 4s 4d As, банк 21 ББ, я IP, соперник чек. Что делать?"
@@ -59,3 +59,37 @@ class PokerBenchTests(unittest.TestCase):
         fresh = situation("Новая раздача, у меня Ah Kd. Что делать?", history)
         self.assertFalse(fresh.board)
         self.assertIsNone(fresh.pot)
+
+    def test_first_action_uses_opening_rows_and_distinguishes_turn_from_no_action(self):
+        prefix = 'У меня AKs на префлопе, я SB, соперник BB, банк 1.5 ББ. '
+        for wording in ('Соперник пока ничего не делал', 'Я первым начинаю', 'Никто до меня не ставил'):
+            with self.subTest(wording=wording):
+                output = analyse(prefix + wording, [])
+                self.assertEqual(output['hand_state']['move'], ('first', None))
+                self.assertIn('Линия до первого хода', output['answer'])
+        pending = analyse(prefix + 'Моё слово.', [])
+        self.assertIsNone(pending['hand_state']['move'])
+        self.assertIn('уточните последнее действие', pending['answer'])
+        ambiguous = analyse(prefix + 'Хожу первым, но соперник сделал рейз 2 ББ.', [])
+        self.assertIn('Уточните порядок действий', ambiguous['answer'])
+
+    def test_semantic_first_action_uses_only_the_poker_part(self):
+        state = analyse('У меня AKs на префлопе, я SB, соперник BB, банк 1.5 ББ.', [])['hand_state']
+        model = LLM('http://localhost', 'test', 'mock-only')
+        rag = RAG(Mock(), model)
+        wording = 'До моего решения оппонент никак не обозначился'
+        with patch.object(LLM, 'complete', return_value={'poker': wording, 'general': '', 'first_action': wording}):
+            result = rag.ask(wording, history=[], hand_state=state, raw_question=wording)
+            self.assertEqual(result['hand_state']['move'], ('first', None))
+        mixed = wording + ', а ещё код к этому напиши'
+        with patch.object(LLM, 'complete', return_value={'poker': wording, 'general': 'код к этому напиши', 'first_action': wording}):
+            self.assertIn('Я отвечаю на вопросы по техасскому холдему', rag.ask(mixed, history=[], hand_state=state, raw_question=mixed)['answer'])
+
+    def test_selected_table_with_missing_action_does_not_depend_on_theory_filter(self):
+        user = 'Вот такая ситуация на столе, соперник на BB я на SB, мое слово что делать'
+        question = 'На префлопе, у меня As Ah, я SB, место второго игрока BB, банк 3 ББ.\n' + user
+        rag = RAG(Mock(), LLM('http://localhost', 'test', 'mock-only'))
+        with patch.object(LLM, 'plan_turn', return_value='') as filtering:
+            answer = rag.ask(question, history=[], hand_state={}, raw_question=user)
+            filtering.assert_not_called()
+        self.assertIn('уточните последнее действие соперника', answer['answer'])

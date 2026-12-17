@@ -15,12 +15,27 @@ CARD_GROUP = re.compile(r"(?<!\w)(?:(?:10|[2-9TJQKA])[cdhs♣♦♥♠](?:[ ,/]+
 HERO = re.compile(r"\b(?:у меня|мои карты|рука|держу|hero|на руках)\b\s*[:=]?\s*", re.I)
 BOARD = re.compile(r"\b(?:доска|борд|на флопе|на т[её]рне|на ривере|флоп|т[её]рн|ривер|board)\b\s*[:=—-]?\s*", re.I)
 POT = re.compile(r"\b(?:банк\w*|pot)\s*[:=—-]?\s*(\d+(?:[.,]\d+)?)", re.I)
-OPPONENT = re.compile(r"\b(?:соперник\w*|оппонент\w*|villain)\s*[:=—-]?\s*(?:сделал\s+)?([^!?;\n]+)", re.I)
-ACTION = re.compile(r"(?:олл[- ]?ин|ва[- ]?банк|all[-_ ]?in|пуш|рейз\w*|повысил|raise|поставил|ставит|ставк\w*|бет\w*|bet|чек\w*|check|колл\w*|уравнял|call)(?:[_ ]+(?:до\s+)?(\d+(?:[.,]\d+)?))?", re.I)
+OPPONENT = re.compile(r"\b(?:соперник|оппонент|villain)\b\s*[:=—-]?\s*((?:[^!?;,\n]|(?<=\d),(?=\d))+)", re.I)
+ACTION = re.compile(r"(?<![а-яa-z])(?:олл?[- ]?ин|ва[- ]?банк|all[-_ ]?in|пуш\w*|рейз\w*|повысил|raise|поставил\w*|ставит|ставк\w*|бет\w*|bet|чек\w*|check|колл?\b|(?:за)?колл?и[лв]\w*|уравнял\w*|call|fold|фолд\w*|сбросил\w*)(?:[_ ]+(?:до\s+)?(\d+(?:[.,]\d+)?))?", re.I)
 LINE = re.compile(r"\b(?:линия|line)\s*[:=]\s*([a-z0-9._/-]+)", re.I)
 RESET = re.compile(r"\b(?:новая раздача|другая раздача|следующая раздача)\b", re.I)
 FOLLOWUP = re.compile(r"^(?:а\s+если|а\s+на|а\s+теперь|теперь|а\s+банк|а\s+соперник)\b", re.I)
-PLAY = re.compile(r"\b(?:что\s+(?:делать|сыграть)|как\s+(?:играть|сыграть|поступить)|какой\s+ход|стоит ли\s+(?:колл|фолд|рейз|чек|став|уравн)\w*)", re.I)
+PLAY = re.compile(r"\b(?:что\s+(?:мне\s+)?(?:делать|сыграть)|как\s+(?:мне\s+)?(?:играть|сыграть|поступить)|какой\s+(?:мой\s+)?ход|какое\s+мо[её]\s+действие|мо[её]\s+действие|стоит ли\s+(?:колл?|фолд|рейз|чек|став|уравн)\w*)", re.I)
+SHORT_PLAY = re.compile(r"(?:(?:я на (?:малом|большом) блайнде\s*,\s*)?реши(?:\s+(?:раздачу|ситуацию|на столе))?|разбери(?:\s+(?:раздачу|ситуацию|стол))?|вот такая ситуация[, ]+что делать|мне ходить|мо[её] слово|мой ход|как лучше сыграть)", re.I)
+HOLDING_CLASS = re.compile(r"\b(?:у меня|рука|держу|на руках|мои карты)\s*[:=]?\s*([AKQJT2-9АКДВТ])\s*([AKQJT2-9АКДВТ])(?:([so])\b|\s*[,–-]?\s*(одномаст\w*|разномаст\w*)\b|\b)", re.I)
+RANKS = str.maketrans("АКДВТ", "AKQJT")
+OPPONENT_NAME = r"(?:соперник|оппонент|другой игрок|второй игрок|он)"
+NO_ACTION = re.compile(
+    rf"\b(?:{OPPONENT_NAME}\s+[^.!?,;]{{0,42}}?\b(?:не\s+(?:сходил\w*|ходил\w*|сделал\w*|делал\w*|действовал\w*|открыл\w*|успел\w*|ставил\w*)|без\s+действий)"
+    r"|никто\s*[^.!?,;]{0,30}?\bне\s+(?:ходил\w*|действовал\w*|ставил\w*)"
+    r"|(?:я\s+)?(?:хожу|действую|начинаю|играю|буду ходить)\s+(?:самым\s+)?перв\w*"
+    r"|(?:я\s+)?(?:первым|первая)\s+(?:хожу|действую|начинаю|открываю|буду ходить)"
+    r"|(?:я\s+)?открываю\s+(?:торги|торговлю)|первое\s+слово\s+(?:мо[её]|за мной)|до меня\s+(?:только|лишь)\s+блайнд\w*)\b", re.I)
+BEFORE_MOVE = re.compile(r"\b(?:до\s+(?:рейза|ставки|олл[- ]?ина|действия соперника)|от\s+малого\s+и\s+большого|только\s+блайнд\w*)\b", re.I)
+SEATS = "UTG|HJ|CO|BTN|SB|BB"
+HERO_SEAT = re.compile(rf"\b(?:я|герой|моя позиция|мо[её] место|позиция|hero)\s*(?:на\s+)?[:=]?\s*({SEATS}|IP|OOP)\b", re.I)
+VILLAIN_SEAT = re.compile(rf"\b(?:позиция соперника|место второго игрока|соперник|оппонент|второй игрок)\s*(?:на\s+)?[:=]?\s*({SEATS})\b", re.I)
+POSTFLOP_ORDER = ("SB", "BB", "UTG", "HJ", "CO", "BTN")
 OTHER_GAME = re.compile(r"\b(?:омах\w*|omaha|разз\w*|razz|стад\w*|stud|лимитный холдем)\b", re.I)
 SUITS = str.maketrans("♣♦♥♠", "cdhs")
 
@@ -41,9 +56,10 @@ def action(text, preflop=False):
     if not match:
         return None
     word = match[0].lower()
-    for kind, prefix in (("allin", ("олл", "ва", "all", "пуш")),
+    for kind, prefix in (("allin", ("ол", "ва", "all", "пуш")),
                          ("raise", ("рейз", "повыс", "raise")),
                          ("bet", ("постав", "став", "бет", "bet")),
+                         ("fold", ("фолд", "fold", "сброс")),
                          ("check", ("чек", "check"))):
         if word.startswith(prefix):
             break
@@ -62,6 +78,30 @@ class Hand:
     position: str = ""
     line: str = ""
     unsupported: bool = False
+    holding_class: str = ""
+    hero_seat: str = ""
+    opponent_seat: str = ""
+    hero_stack: float | None = None
+    opponent_stack: float | None = None
+    pot_before_move: bool = False
+
+
+def named_holding(text):
+    match = HOLDING_CLASS.search(text)
+    if not match:
+        return ""
+    ranks = (match[1] + match[2]).upper().translate(RANKS)
+    suited = (match[3] or match[4] or "").lower()
+    suffix = "s" if suited == "s" or suited.startswith("одномаст") else "o"
+    if ranks[0] == ranks[1]:
+        return ranks
+    return ranks + suffix if suited else ranks + "?"
+
+
+def matches_holding(holding, kind):
+    if len(holding) != 2 or sorted(card[0] for card in holding) != sorted(kind[:2]):
+        return False
+    return kind[-1] not in "so" or (holding[0][1] == holding[1][1]) == (kind[-1] == "s")
 
 
 def parse(text):
@@ -83,13 +123,32 @@ def parse(text):
                       if word.startswith(roots))
     elif 3 <= len(board) <= 5:
         street = STREETS[len(board) - 2]
-    pot, opponent, line = POT.search(text), OPPONENT.search(text), LINE.search(text)
-    pos = re.search(r"\b(?:я|герой|позиция|hero)\s*(?:на\s+)?[:=]?\s*(UTG|HJ|CO|BTN|SB|BB|IP|OOP)\b", text, re.I)
-    move = action(opponent[1]) if opponent else None
+    pot, line = POT.search(text), LINE.search(text)
+    pos = HERO_SEAT.search(text)
+    position = pos[1].upper() if pos else ""
+    hero = position if position in POSTFLOP_ORDER else ""
+    villain = VILLAIN_SEAT.search(text)
+    opponent_seat = villain[1].upper() if villain else ""
+    clauses = [match[1] for match in OPPONENT.finditer(text)]
+    moves = [found for clause in clauses if not NO_ACTION.search('соперник ' + clause)
+             and (found := action(clause))]
+    move = moves[-1] if moves else None
     if line and move is None:
         move = action(line[1].rstrip(".").split("/")[-1], street == "preflop")
-    return Hand(holding, board, street, number(pot[1]) if pot else None, move,
-                pos[1].upper() if pos else "", line[1].rstrip(".") if line else "", bool(OTHER_GAME.search(text)))
+    if NO_ACTION.search(text):
+        move = ("conflict" if move else "first", None)
+    kind = "" if holding else named_holding(text)
+    if not street and not board and (holding or kind) and hero and (opponent_seat or move):
+        street = "preflop"
+    if street and street != "preflop" and hero and opponent_seat:
+        position = "IP" if POSTFLOP_ORDER.index(hero) > POSTFLOP_ORDER.index(opponent_seat) else "OOP"
+    pot_before_move = bool(pot and move and move[0] in ("bet", "raise", "allin") and BEFORE_MOVE.search(text))
+    hero_stack = re.search(r"\b(?:мой стек|у меня(?: стек)?)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(?:бб|bb)\b", text, re.I)
+    opponent_stack = re.search(r"\b(?:стек соперника|стек второго игрока|у соперника(?: стек)?)\s*[:=]?\s*(\d+(?:[.,]\d+)?)\s*(?:бб|bb)\b", text, re.I)
+    return Hand(holding, board, street, number(pot[1]) if pot and not pot_before_move else None, move,
+                position, line[1].rstrip(".") if line else "", bool(OTHER_GAME.search(text)),
+                kind, hero, opponent_seat, number(hero_stack[1]) if hero_stack else None,
+                number(opponent_stack[1]) if opponent_stack else None, pot_before_move)
 
 
 def merge(previous, current):
@@ -104,11 +163,16 @@ def merge(previous, current):
     if len(current.board) == 1 and changed and len(previous.board) + 1 == BOARD_SIZE.get(current.street):
         board = previous.board + current.board
     return Hand(current.holding or previous.holding, board, current.street or previous.street,
-                current.pot if changed or current.pot is not None else previous.pot,
+                current.pot if changed or current.pot is not None or current.pot_before_move else previous.pot,
                 current.move if changed or current.move else previous.move,
                 current.position or previous.position,
                 current.line if changed or current.move or current.line else previous.line,
-                previous.unsupported or current.unsupported)
+                previous.unsupported or current.unsupported,
+                "" if current.holding else current.holding_class or previous.holding_class,
+                current.hero_seat or previous.hero_seat, current.opponent_seat or previous.opponent_seat,
+                current.hero_stack if current.hero_stack is not None else previous.hero_stack,
+                current.opponent_stack if current.opponent_stack is not None else previous.opponent_stack,
+                current.pot_before_move or (previous.pot_before_move and not changed and current.pot is None))
 
 
 def load_hand(state):
@@ -119,7 +183,19 @@ def load_hand(state):
 
 
 def starts_hand(text):
-    return bool(RESET.search(text) or parse(text).holding and not FOLLOWUP.search(text))
+    return bool(RESET.search(text) or new_description(text, parse(text)))
+
+
+def new_description(question, hand):
+    return bool((hand.holding or hand.holding_class) and HERO.search(question)
+                and (hand.street or hand.position or hand.move or hand.pot is not None or PLAY.search(question))
+                and not FOLLOWUP.search(question))
+
+
+def describes_table(question, hand):
+    return bool((hand.holding or hand.holding_class) and HERO.search(question)
+                or hand.board and hand.street
+                or hand.street and hand.position and (hand.move or PLAY.search(question)))
 
 
 def recover_hand(history):
@@ -136,12 +212,15 @@ def situation(question, history, prior=None):
     if RESET.search(question):
         return current
     has_fields = bool(current.holding or current.board or current.pot is not None or current.move or current.line or current.position)
-    if not (current.holding and HERO.search(question)
-            or PLAY.search(question) and (has_fields or prior.holding)
+    has_holding = prior.holding or prior.holding_class
+    wants_move = PLAY.search(question) or SHORT_PLAY.fullmatch(question.strip().rstrip('?!.,'))
+    if not (describes_table(question, current)
+            or wants_move and (has_fields or has_holding or prior.street)
             or current.pot is not None and current.move
-            or prior.holding and (has_fields or FOLLOWUP.search(question) and current.street)):
+            or (has_holding or prior.street) and (has_fields or FOLLOWUP.search(question) and current.street)):
         return None
-    if current.holding and not FOLLOWUP.search(question):
+    if new_description(question, current) and not (prior.holding_class and current.holding
+                                                   and matches_holding(current.holding, prior.holding_class)):
         return current
     return merge(prior, current)
 
@@ -162,8 +241,8 @@ def lookup(hand, root=DATA):
     files = sorted((root / split).glob("*_train_*.csv"))
     if not files:
         return None, False
-    target = signature(hand.holding, hand.board)
-    ranks = sorted(card[0] for card in hand.holding)
+    target = signature(hand.holding, hand.board) if hand.holding else None
+    ranks = sorted(card[0] for card in hand.holding) if hand.holding else sorted(hand.holding_class[:2])
     holding_field, line_field, pos_field = (("hero_holding", "prev_line", "hero_pos") if preflop
                                            else ("holding", "postflop_action", "hero_position"))
     best, matches = None, {}
@@ -175,6 +254,8 @@ def lookup(hand, root=DATA):
                 raw = row[holding_field]
                 if sorted(raw[::2]) != ranks:
                     continue
+                if hand.holding_class and not matches_holding(cards(raw), hand.holding_class):
+                    continue
                 if hand.position and row[pos_field] != hand.position:
                     continue
                 pot = number(row["pot_size"])
@@ -182,7 +263,11 @@ def lookup(hand, root=DATA):
                 if pot_delta > max(2, hand.pot * .25):
                     continue
                 line = row[line_field]
-                move = action(line.split("/")[-1], preflop)
+                last = line.split("/")[-1]
+                if (preflop and not line) or (not preflop and (not line or not re.match(r"(?:IP|OOP)_", last))):
+                    move = ("first", None)
+                else:
+                    move = action(last, preflop)
                 if not move or move[0] != hand.move[0]:
                     continue
                 delta = 0
@@ -193,7 +278,7 @@ def lookup(hand, root=DATA):
                     if delta > max(1, hand.move[1] * .25):
                         continue
                 board = () if preflop else cards("".join(row[f"board_{street}"] for street in STREETS[1:STREETS.index(hand.street)+1]))
-                if signature(cards(raw), board) != target:
+                if target is not None and signature(cards(raw), board) != target:
                     continue
                 full_line = line if preflop else row["preflop_action"] + "/" + line
                 same_line = bool(hand.line and hand.line.lower() == (line if preflop else full_line).lower())
@@ -227,19 +312,24 @@ def analyse(question, history, prior=None):
 
     if hand.unsupported:
         return reply("Эта база разбора предназначена для безлимитного техасского холдема.")
+    if hand.move and hand.move[0] == "conflict":
+        return reply("Уточните порядок действий: вы ходите первым или соперник уже сделал ход?")
     if len(set(hand.holding + hand.board)) != len(hand.holding + hand.board):
         return reply("Одна из карт указана дважды. Уточните карты руки и доски.", save_hand=False)
     missing = []
-    if len(hand.holding) != 2:
+    if hand.holding_class and (hand.street not in ("", "preflop") or hand.holding_class.endswith("?")):
+        missing.append("масти карманных карт" if hand.street != "preflop" else "одномастная ли у вас рука")
+    elif not hand.holding_class and len(hand.holding) != 2:
         missing.append("две карманные карты, например Ah Qd")
     if not hand.street:
         missing.append("улицу")
     elif len(hand.board) != BOARD_SIZE[hand.street]:
         missing.append(f"полную доску для этой улицы ({BOARD_SIZE[hand.street]} общих карт)")
     if hand.pot is None or hand.pot <= 0:
-        missing.append("текущий банк в ББ")
+        missing.append("текущий банк в ББ после действия соперника" if hand.pot_before_move else "текущий банк в ББ")
     if not hand.move or hand.move[0] in ("bet", "raise") and hand.move[1] is None:
-        missing.append("последнее действие соперника и размер ставки или рейза в ББ")
+        missing.append("последнее действие соперника и размер ставки или рейза в ББ" +
+                       (" либо укажите, что вы ходите первым" if not hand.move else ""))
     if missing:
         return reply("Чтобы найти решение в PokerBench, уточните " + ", ".join(missing) + ".")
     matches, available = lookup(hand)
@@ -250,7 +340,8 @@ def analyse(question, history, prior=None):
     if len(matches) > 1:
         return reply("Ближайшие ситуации PokerBench дают разные действия. Уточните свою позицию и полную линию действий.")
     filename, row, holding, board, pot, pos, line, decision, exact = matches[0]
-    state = f"Карты {' '.join(cards(holding))}, доска {' '.join(board) or 'пустая'}, банк {pot:g} ББ, позиция {pos}. Линия {line}."
+    reference_holding = hand.holding_class or ' '.join(cards(holding))
+    state = f"Карты {reference_holding}, доска {' '.join(board) or 'пустая'}, банк {pot:g} ББ, позиция {pos}. Линия {line or 'до первого хода'}."
     label = "Совпадение по полям PokerBench" if exact else "Ближайшая сопоставимая ситуация PokerBench"
     names = {"check": "чек", "call": "колл", "fold": "фолд", "allin": "олл-ин",
              "all-in": "олл-ин", "bet": "ставка", "raise": "рейз"}

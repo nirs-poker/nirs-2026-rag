@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from conversation import DEFAULT_STYLE, OFF_TOPIC, missing_game_evidence, contextual_query, resolve_followup, style_request, validate_style
 from retrieval import TOP_K
 from theory_answers import grounded_answer
-from pokerbench import RESET, analyse, load_hand
+from pokerbench import PLAY, RESET, SHORT_PLAY, analyse, describes_table, load_hand, parse
 
 REFUSAL = "В документах нет сведений, чтобы ответить на этот вопрос."
 SYSTEM = """Ты учебный помощник по техасскому холдему. Отвечай по-русски,
@@ -69,7 +69,7 @@ RESPONSE_FORMAT = {
 }
 
 
-TURN_FIELDS = ("poker", "general")
+TURN_FIELDS = ("poker", "general", "first_action")
 TURN_SCHEMA = {
     "type": "object",
     "properties": {field: {"type": "string"} for field in TURN_FIELDS},
@@ -77,13 +77,19 @@ TURN_SCHEMA = {
     "additionalProperties": False,
 }
 PLAN_SYSTEM = """Ты определяешь, относится ли текущее сообщение к техасскому холдему.
-Верни только JSON со строками poker и general. Сам не отвечай.
+Верни только JSON со строками poker, general и first_action. Сам не отвечай.
 
 poker: дословный фрагмент текущего сообщения с вопросом или параметрами раздачи.
 active_hand содержит параметры предыдущей раздачи. Если сообщение явно продолжает
 эту раздачу, верни само уточнение без добавления карт и чисел из active_hand.
 История может пояснить явное уточнение, но старый вопрос сам по себе не становится
 частью текущего. Если покерной части нет, poker — пустая строка.
+Короткие «реши» и «какой мой ход» относятся к раздаче только при active_hand.
+
+first_action: дословный фрагмент текущего сообщения, из которого следует, что
+пользователь делает первый ход и соперник до него не действовал. Допустимы любые
+равнозначные формулировки. Простое «мой ход» этого не означает. Если из сообщения
+следует, что соперник уже сделал ход, или уверенности нет, верни пустую строку.
 
 general: непустая строка, если запрос содержит отдельную просьбу за пределами
 покерных материалов, в том числе написать код, вставить цитату из песни или
@@ -172,17 +178,22 @@ class LLM:
             {"role": "system", "content": PLAN_SYSTEM},
             {"role": "user", "content": json.dumps({
                 "question": question, "history": history if followup else [],
-                "active_hand": asdict(active_hand) if active_hand and active_hand.holding else None,
+                "active_hand": asdict(active_hand) if active_hand and (active_hand.holding or active_hand.holding_class or active_hand.street) else None,
             }, ensure_ascii=False)},
         ], self.format_schema("turn_plan", TURN_SCHEMA))
-        if (not isinstance(result, dict) or set(result) != set(TURN_FIELDS)
-                or any(not isinstance(result[field], str) or len(result[field]) > 2000 for field in TURN_FIELDS)):
+        if (not isinstance(result, dict) or set(result) - set(TURN_FIELDS) or not {"poker", "general"} <= result.keys()
+                or any(not isinstance(value, str) or len(value) > 2000 for value in result.values())):
             raise ModelError("Модель вернула некорректный план ответа.")
         if result["general"].strip():
             return ""
         candidate = result["poker"].strip().rstrip("?!.,;:").strip()
         match = re.search(r"(?<!\w)" + re.escape(candidate) + r"(?!\w)", question, re.I) if candidate else None
-        return match[0] if match else ""
+        if not match:
+            return ""
+        first_action = result.get("first_action", "").strip()
+        if first_action and first_action.casefold() in candidate.casefold():
+            return match[0] + ". Соперник ещё не ходил."
+        return match[0]
 
     def answer(self, question, documents, history=None, style=None):
         messages = [
@@ -253,7 +264,7 @@ class RAG:
         self.index = index
         self.llm = llm
 
-    def ask(self, question, k=TOP_K, history=None, style=None, hand_state=None):
+    def ask(self, question, k=TOP_K, history=None, style=None, hand_state=None, raw_question=None):
         include_style = history is not None or style is not None
         history = history or []
         validated = validate_style(style or {})
@@ -276,10 +287,35 @@ class RAG:
 
         refusal = {"status": "no_sources", "answer": "Я отвечаю на вопросы по техасскому холдему.",
                    "sources": [], "retrieved": []}
-        if OFF_TOPIC.search(question):
+        current_text = raw_question if raw_question is not None else question
+        if OFF_TOPIC.search(current_text) or OFF_TOPIC.search(question):
             return finish(refusal)
-        if include_style and isinstance(self.llm, LLM) and self.llm.dialogue_available():
-            question = self.llm.plan_turn(question, history, active_hand)
+        current = parse(current_text)
+        describes_hand = describes_table(current_text, current)
+        short = current_text.strip().rstrip('?!.,')
+        direct_request = SHORT_PLAY.fullmatch(short) or PLAY.fullmatch(short)
+        can_plan = include_style and isinstance(self.llm, LLM) and self.llm.dialogue_available()
+        # A known table supplies the fields, while intent comes from the user's text.
+        explicit_table_request = raw_question is not None and (direct_request
+            or describes_hand or current.move or current.pot is not None or current.pot_before_move
+            or current.board or current.position or current.street
+            or re.fullmatch(r"(?:чек|колл?|бет|ставка|рейз|олл?[- ]?ин)(?:\s.*)?", short, re.I))
+        if describes_hand or explicit_table_request:
+            if can_plan and not direct_request and not current.move and re.search(
+                r"\b(?:никто|перв\w*|открыва\w*|(?:соперник\w*|оппонент\w*)\s+(?:ещ[её]|пока|не)\b)\b", current_text, re.I
+            ):
+                try:
+                    interpreted = self.llm.plan_turn(current_text, history, active_hand)
+                except ModelError:
+                    interpreted = None
+                if interpreted == "":
+                    return finish(refusal)
+                if interpreted and interpreted.endswith(". Соперник ещё не ходил."):
+                    question += ". Соперник ещё не ходил."
+            hand_result = analyse(question, history, active_hand)
+            if hand_result is not None:
+                return finish(hand_result)
+        question = self.llm.plan_turn(current_text, history, active_hand) if can_plan else current_text
         if not question:
             return finish(refusal)
 

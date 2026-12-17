@@ -54,7 +54,8 @@ export const sendChatQuestion = createAsyncThunk<
         const existing = current.hands.find(hand => hand.id === result.hand?.id)
         const hand = { ...result.hand, open: existing?.open ?? true, messages: saveTurn(existing?.messages ?? [], result.userMessage, result.message) }
         updated.hands = existing ? current.hands.map(item => item.id === hand.id ? hand : item) : [...current.hands, hand]
-        if (table && !current.selectedHandId) updated.selectedHandId = hand.id
+        updated.messages = current.messages.filter(message => message.id !== result.userMessage.id)
+        if (!existing && !current.selectedHandId) updated.selectedHandId = hand.id
       } else {
         const lastHand = current.hands.at(-1)?.id
         updated.messages = saveTurn(current.messages, { ...result.userMessage, afterHandId: lastHand }, { ...result.message, afterHandId: lastHand })

@@ -16,9 +16,9 @@ export interface TableState {
   heroPosition: string
   opponentPosition: string
   potBb: number | null
-  bigBlind: number
+  bigBlind: null
   bigBlindUnit: 'initial_bb'
-  anteBb: number | null
+  anteBb: null
   heroStackBb: number | null
   opponentStackBb: number | null
 }
@@ -38,12 +38,10 @@ export function readTable(form: FormData): TableState | undefined {
   const heroPosition = value('hero_position')
   const opponentPosition = value('opponent_position')
   const potBb = amount('pot')
-  const bigBlind = amount('big_blind') ?? 1
-  const anteBb = amount('ante')
   const heroStackBb = amount('hero_stack')
   const opponentStackBb = amount('opponent_stack')
-  if (!slots.some(started) && !heroPosition && !opponentPosition && potBb === null && bigBlind === 1 &&
-      !anteBb && (heroStackBb === null || heroStackBb === 100) &&
+  if (!slots.some(started) && !heroPosition && !opponentPosition && potBb === null &&
+      (heroStackBb === null || heroStackBb === 100) &&
       (opponentStackBb === null || opponentStackBb === 100)) return
-  return { cards, street, heroPosition, opponentPosition, potBb, bigBlind, bigBlindUnit: 'initial_bb', anteBb, heroStackBb, opponentStackBb }
+  return { cards, street, heroPosition, opponentPosition, potBb, bigBlind: null, bigBlindUnit: 'initial_bb', anteBb: null, heroStackBb, opponentStackBb }
 }
