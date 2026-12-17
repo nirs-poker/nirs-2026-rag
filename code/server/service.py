@@ -73,7 +73,7 @@ class Service:
                 if 'cached' in turn:
                     return 200, turn['cached'], []
                 question = turn['question']
-                from_table_only = turn['hand_id'] is not None and question.startswith(TABLE_CLARIFICATION)
+                from_table_only = turn['hand_id'] is not None and question.startswith((TABLE_CLARIFICATION, 'Новая раздача. ' + TABLE_CLARIFICATION))
                 attached = {'raw_question': payload['text']} if turn['hand_id'] is not None else {}
                 try:
                     result = self.rag.ask(question.strip(), history=[] if from_table_only else turn['history'],

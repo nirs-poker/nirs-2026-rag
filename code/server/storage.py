@@ -139,16 +139,25 @@ class Store:
             units = 'нач. ББ' if initial_bb else 'ББ'
             return f'{value:g} {units}'
 
-        step = {'label': '', 'board': state['cards'][2:], 'pot': state['potBb'],
+        analysis = state.get('analysis') or {}
+        pot = state['potBb'] if state['potBb'] is not None else analysis.get('pot')
+        move = state.get('lastMove') or analysis.get('move')
+        if analysis.get('inferred_first'):
+            move = None
+            if analysis.get('inferred_opening_pot'):
+                pot = None
+        step = {'label': '', 'board': state['cards'][2:], 'pot': pot,
                 'hero': stack(state['heroStackBb']), 'opponent': stack(state['opponentStackBb'])}
         if initial_bb and state['bigBlind'] is not None:
             step['bigBlindInInitialBb'] = state['bigBlind']
-        if move := state.get('lastMove'):
+        if move:
             kind, amount = move
             names = {'first': 'Ещё не ходил', 'raise': 'Рейз', 'bet': 'Ставка', 'call': 'Колл',
                      'check': 'Чек', 'allin': 'Олл-ин', 'fold': 'Фолд'}
             if kind in names:
                 step['opponentAction'] = names[kind] + (f' {amount:g} ББ' if amount is not None else '')
+        elif analysis.get('opponent_waiting'):
+            step['opponentAction'] = 'Ещё не ходил'
         return {'id': public_id, 'cards': state['cards'][:2], 'street': state['street'],
                 'holdingClass': state.get('holdingClass') or None,
                 'heroPosition': state['heroPosition'], 'opponentPosition': state['opponentPosition'],

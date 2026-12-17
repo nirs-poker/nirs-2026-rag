@@ -1,11 +1,12 @@
 import sys
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "server"))
 
-from pokerbench import analyse, situation, parse, lookup
+from pokerbench import Hand, analyse, load_hand, situation, parse, lookup
 from rag import LLM, RAG
 
 
@@ -93,7 +94,7 @@ class PokerBenchTests(unittest.TestCase):
 
     def test_first_action_uses_opening_rows_and_distinguishes_turn_from_no_action(self):
         prefix = 'У меня AKs на префлопе, я SB, соперник BB, банк 1.5 ББ. '
-        for wording in ('Соперник пока ничего не делал', 'Я первым начинаю', 'Никто до меня не ставил'):
+        for wording in ('Все до меня сбросили', 'Я первым начинаю', 'Никто до меня не вошёл в банк'):
             with self.subTest(wording=wording):
                 output = analyse(prefix + wording, [])
                 self.assertEqual(output['hand_state']['move'], ('first', None))
@@ -108,7 +109,7 @@ class PokerBenchTests(unittest.TestCase):
         state = analyse('У меня AKs на префлопе, я SB, соперник BB, банк 1.5 ББ.', [])['hand_state']
         model = LLM('http://localhost', 'test', 'mock-only')
         rag = RAG(Mock(), model)
-        wording = 'До моего решения оппонент никак не обозначился'
+        wording = 'Все игроки передо мной отправили карты в пас'
         with patch.object(LLM, 'complete', return_value={'poker': wording, 'general': '', 'first_action': wording}):
             result = rag.ask(wording, history=[], hand_state=state, raw_question=wording)
             self.assertEqual(result['hand_state']['move'], ('first', None))
@@ -124,3 +125,85 @@ class PokerBenchTests(unittest.TestCase):
             answer = rag.ask(question, history=[], hand_state={}, raw_question=user)
             filtering.assert_not_called()
         self.assertIn('уточните последнее действие соперника', answer['answer'])
+
+    def test_button_opens_when_all_earlier_players_folded(self):
+        for variant in ('я на батоне, соперник ББ', 'я на баттоне, соперник BB', 'я BTN, соперник на большом блайнде'):
+            with self.subTest(variant=variant):
+                answer = analyse(f'У меня валет 10 одномастные, {variant}, префлоп 6-макс, все до меня сфолдили, что мне делать?', [])
+                hand = answer['hand_state']
+                self.assertEqual((hand['hero_seat'], hand['opponent_seat'], hand['pot'], hand['move']),
+                                 ('BTN', 'BB', 1.5, ('first', None)))
+                self.assertTrue(answer['sources'])
+        answer = analyse('У меня As Ah, я BTN, соперник на BB, префлоп, банк 1.5 ББ. Все до меня скинули. Реши', [])
+        self.assertIn('Карты As Ah', answer['answer'])
+        self.assertIn('позиция BTN', answer['answer'])
+
+    def test_positions_from_aliases_pairs_and_roles_are_distinct(self):
+        cases = (
+            ('я на утг, соперник ББ', 'UTG', 'BB', 'UTG'),
+            ('я на хайджеке, соперник на батоне', 'HJ', 'BTN', 'HJ'),
+            ('я на cutoff, соперник на малом блайнде', 'CO', 'SB', 'CO'),
+            ('играю с баттона, он на большом блайнде', 'BTN', 'BB', 'BTN'),
+            ('кнопка против ББ', 'BTN', 'BB', 'BTN'),
+            ('большой блайнд vs малый блайнд', 'BB', 'SB', 'BB'),
+        )
+        for wording, hero, opponent, position in cases:
+            with self.subTest(wording=wording):
+                parsed = parse(f'Префлоп, {wording}.')
+                self.assertEqual((parsed.hero_seat, parsed.opponent_seat, parsed.position), (hero, opponent, position))
+        parsed = parse('На ривере я в позиции, оппонент без позиции')
+        self.assertEqual((parsed.hero_seat, parsed.opponent_seat, parsed.position), ('', 'OOP', 'IP'))
+        parsed = parse('На ривере я IP, моё место BTN, место второго игрока BB')
+        self.assertEqual((parsed.hero_seat, parsed.opponent_seat, parsed.position), ('BTN', 'BB', 'IP'))
+        answer = analyse('У меня As Ah, префлоп, я ББ, соперник BB. Что делать?', [])
+        self.assertIn('одна позиция', answer['answer'])
+        self.assertNotIn('hand_state', answer)
+
+    def test_opening_defaults_do_not_hide_actions_or_multiway_play(self):
+        prefix = 'У меня As Ah, я BTN, соперник BB, префлоп. '
+        for more in ('', 'Нас шестеро.', 'Мы играем 6-макс.', 'Анте 0,1 ББ.', 'Банк 5 ББ.',
+                     'UTG уже колл.', 'Был рейз до 5 ББ.', 'Никто до меня не ставил.',
+                     'Слово за мной, до соперника ещё не дошло.'):
+            with self.subTest(more=more):
+                hand = situation(prefix + more + ' Реши.', [])
+                self.assertIsNone(hand.move)
+        history = [{'role': 'user', 'content': prefix + 'Все до меня сбросили. Реши.'}]
+        with_raise = situation('Соперник рейз до 5 ББ.', history)
+        self.assertEqual(with_raise.move, ('raise', 5))
+        self.assertIsNone(with_raise.pot)
+        unknown = situation('Был рейз до 5 ББ.', history)
+        self.assertIsNone(unknown.move)
+        self.assertIsNone(unknown.pot)
+        self.assertIn('кто его сделал', analyse('Был рейз до 5 ББ.', history)['answer'])
+        self.assertTrue(parse('Слово за мной, до соперника ещё не дошло.').opponent_waiting)
+        blocked = situation(prefix + 'Все до меня сбросили, анте 0,1 ББ.', [])
+        self.assertEqual(blocked.move, ('first', None))
+        self.assertIsNone(blocked.pot)
+
+    def test_previous_heads_up_assumptions_are_discarded(self):
+        legacy = asdict(Hand(street='preflop', hero_seat='BTN', opponent_seat='BB', pot=1.5,
+                             move=('first', None), inferred_first=True, inferred_opening_pot=True))
+        self.assertIsNone(load_hand(legacy).move)
+        self.assertIsNone(load_hand(legacy).pot)
+        legacy['inferred_opening_pot'] = False
+        self.assertEqual(load_hand(legacy).pot, 1.5)
+
+    def test_raise_with_different_sizes_is_reported_as_one_action(self):
+        answer = analyse('У меня Ac Ah, префлоп, я ББ, соперник МБ. Соперник колл блайнда. Банк 2 ББ.', [])
+        self.assertIn('согласны по действию: рейз', answer['answer'])
+        self.assertIn('3, 5 ББ', answer['answer'])
+        self.assertIn('Карты Ac Ah', answer['answer'])
+        self.assertEqual(len(answer['sources']), 2)
+
+    def test_named_pair_and_contextual_bank_answer_keep_the_same_hand(self):
+        initial = 'Префлоп, у меня два туза, я на ББ, соперник на МБ. Соперник заколлил блайнд.'
+        first = analyse(initial, [])
+        self.assertEqual(first['hand_state']['holding_class'], 'AA')
+        concrete = analyse('пара тузов черви и крести', [], parse(initial))
+        self.assertEqual(concrete['hand_state']['holding'], ('Ah', 'Ac'))
+        rag = RAG(Mock(), Mock())
+        question = 'Соперник сделал колл, поэтому 2 ББ'
+        result = rag.ask(question, history=[{'role': 'assistant', 'content': concrete['answer']}],
+                         hand_state=concrete['hand_state'], raw_question=question)
+        self.assertEqual((result['hand_state']['holding'], result['hand_state']['pot']), (('Ah', 'Ac'), 2))
+        self.assertTrue(result['sources'])

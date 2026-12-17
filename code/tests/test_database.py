@@ -243,7 +243,7 @@ class DatabaseTests(unittest.TestCase):
         first = send('Привет, у меня два короля, соперник олл-ин. Что делать?', table=table)
         self.assertEqual(first['chat']['title'], 'Префлоп BTN против UTG')
         self.assertNotIn('короля', first['userMessage']['text'])
-        self.assertIn('последнее действие соперника', first['message']['text'])
+        self.assertIn('сбросили ли все до вашего хода на баттоне', first['message']['text'])
         loaded = self.request('GET', chat_path)[1]
         self.assertEqual(loaded['selectedHandId'], hand_id)
         self.assertEqual(loaded['messages'], [])
@@ -254,6 +254,7 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(followup['hand']['id'], hand_id)
         self.assertNotIn('уточните текущий банк', followup['message']['text'])
         self.assertNotIn('уточните последнее действие', followup['message']['text'])
+        self.assertNotIn('сбросили ли все', followup['message']['text'])
         wrong_chat = f'/api/chats/{self.chat()}/messages'
         self.assertEqual(self.request('POST', wrong_chat, {
             'request_id': str(uuid.uuid4()), 'text': 'чек', 'hand_id': hand_id})[0], 404)
@@ -355,6 +356,32 @@ class DatabaseTests(unittest.TestCase):
         loaded = self.request('GET', chat_path)[1]
         self.assertEqual(loaded['selectedHandId'], hand['id'])
         self.assertEqual(len(loaded['hands'][0]['messages']), 10)
+
+    def test_button_against_big_blind_requires_earlier_actions(self):
+        from rag import RAG
+        from retrieval import BM25
+
+        self.service.rag = RAG(BM25([]), Mock())
+        chat_path = '/api/chats/' + self.chat()
+        table = {'id': str(uuid.uuid4()), 'state': {
+            'cards': ['As', 'Ah', None, None, None, None, None], 'street': 'preflop',
+            'heroPosition': 'BTN', 'opponentPosition': 'BB', 'potBb': None, 'bigBlind': None,
+            'bigBlindUnit': 'initial_bb', 'anteBb': None, 'heroStackBb': 70, 'opponentStackBb': 25,
+        }}
+        status, first, _ = self.request('POST', chat_path + '/messages', {
+            'request_id': str(uuid.uuid4()), 'text': 'реши', 'table': table})
+        self.assertEqual(status, 200, first)
+        self.assertFalse(first['message']['sources'])
+        self.assertIn('сбросили ли все', first['message']['text'])
+        self.assertIsNone(first['hand']['steps'][0]['pot'])
+        status, confirmed, _ = self.request('POST', chat_path + '/messages', {
+            'request_id': str(uuid.uuid4()), 'text': 'все до меня скинули', 'hand_id': table['id']})
+        self.assertEqual(status, 200, confirmed)
+        self.assertTrue(confirmed['message']['sources'])
+        self.assertIn('Карты As Ah', confirmed['message']['text'])
+        loaded = self.request('GET', chat_path)[1]['hands'][0]
+        self.assertEqual((loaded['heroPosition'], loaded['opponentPosition']), ('BTN', 'BB'))
+        self.assertEqual((loaded['steps'][0]['pot'], loaded['steps'][0]['opponentAction']), (1.5, 'Ещё не ходил'))
 
     def test_existing_chat_recovers_a_hand_older_than_recent_messages(self):
         from storage import Store

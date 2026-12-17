@@ -3,21 +3,14 @@ import math
 import re
 from decimal import Decimal
 
-from pokerbench import BOARD_SIZE, matches_holding, parse
+from pokerbench import (BOARD_SIZE, HERO_SEAT, POSTFLOP_ORDER, SEAT_PAIR, VILLAIN_SEAT,
+                        matches_holding, normalized_seat, parse, postflop_position)
 from storage import ApiError, identifier, text
 
 
-POSTFLOP_ORDER = ("SB", "BB", "UTG", "HJ", "CO", "BTN")
 STREET_NAMES = {"preflop": "префлопе", "flop": "флопе", "turn": "тёрне", "river": "ривере"}
 STREET_TITLES = {"preflop": "Префлоп", "flop": "Флоп", "turn": "Тёрн", "river": "Ривер"}
-TABLE_CLARIFICATION = "Новая раздача. По данным стола: "
-SEAT = r"UTG|HJ|CO|BTN|SB|BB|баттон[ае]?|катофф[ае]?"
-HERO_SEAT = re.compile(rf"\b(?:я|герой|играю|моя позиция|позиция)\s*[:=—-]?\s*(?:на\s+)?({SEAT}|IP|OOP)\b", re.I)
-OPPONENT_SEAT = re.compile(rf"\b(?:позиция соперника|соперник|оппонент)\s*[:=—-]?\s*(?:на\s+)?({SEAT})\b", re.I)
-SEAT_PAIR = re.compile(rf"\b({SEAT})\s+против\s+({SEAT})\b", re.I)
-PAIR_RANKS = dict(zip("тузов королей дам валетов десяток девяток восьмёрок семёрок шестёрок пятёрок четвёрок троек двоек".replace("ё", "е").split(), "AKQJT98765432"))
-HOLDING_PAIR = re.compile(r"\b(?:у меня|держу|на руках)\s+(?:два|две|пара)\s+(туза|короля|дамы|валета|" + "|".join(PAIR_RANKS) + r")\b")
-PAIR_RANKS.update(туза="A", короля="K", дамы="Q", валета="J")
+TABLE_CLARIFICATION = "По данным стола: "
 SHORT_MOVE = re.compile(
     r"(?:чек|колл?|бет|ставка|рейз|олл?[- ]?ин)(?:\s+(?:до\s+)?\d+(?:[.,]\d+)?\s*(?:бб|bb)?)?[.!]?",
     re.I,
@@ -39,21 +32,10 @@ STATE_FIELDS = {"cards", "street", "heroPosition", "opponentPosition"} | {key fo
 INITIAL_BB_FIELDS = {"bigBlind", "heroStackBb", "opponentStackBb"}
 
 
-def normalized_seat(value):
-    value = value.upper()
-    if value.startswith("БАТТОН"):
-        return "BTN"
-    if value.startswith("КАТОФФ"):
-        return "CO"
-    return value
-
-
 def table_position(street, hero, opponent):
     if street == "preflop":
         return hero
-    if hero and opponent:
-        return "IP" if POSTFLOP_ORDER.index(hero) > POSTFLOP_ORDER.index(opponent) else "OOP"
-    return ""
+    return postflop_position(hero, opponent)
 
 
 def conflicts_with_table(question, stated, state):
@@ -74,7 +56,7 @@ def conflicts_with_table(question, stated, state):
         ):
             return True
     seats = [stated.position, *HERO_SEAT.findall(question)]
-    opponents = OPPONENT_SEAT.findall(question)
+    opponents = VILLAIN_SEAT.findall(question)
     for mentioned_hero, mentioned_opponent in SEAT_PAIR.findall(question):
         seats.append(mentioned_hero)
         opponents.append(mentioned_opponent)
@@ -82,17 +64,19 @@ def conflicts_with_table(question, stated, state):
         expected = position if seat in ("IP", "OOP") else hero
         if expected and seat != expected:
             return True
-    if opponent and any(normalized_seat(seat) != opponent for seat in opponents):
-        return True
+    for seat in map(normalized_seat, opponents):
+        expected = postflop_position(opponent, hero) if seat in ('IP', 'OOP') and street != 'preflop' else opponent
+        if expected and seat != expected:
+            return True
 
     hand = set(filter(None, cards[:2]))
     if hand and stated.holding and len(hand | set(stated.holding)) > 2:
         return True
-    if len(hand) == 2 and stated.holding_class and not matches_holding(tuple(hand), stated.holding_class):
-        return True
-    pair = HOLDING_PAIR.search(question.lower().replace("ё", "е"))
-    if pair and any(card[0] != PAIR_RANKS[pair[1]] for card in hand):
-        return True
+    if stated.holding_class:
+        if any(card[0] not in stated.holding_class[:2] for card in hand):
+            return True
+        if len(hand) == 2 and not matches_holding(tuple(hand), stated.holding_class):
+            return True
     if len(stated.board) == 1 and stated.street in ("turn", "river"):
         table_card = cards[1 + BOARD_SIZE[street]]
         return bool(table_card and table_card != stated.board[0])
