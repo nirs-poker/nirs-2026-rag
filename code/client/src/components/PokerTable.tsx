@@ -1,11 +1,24 @@
 import type { ReactNode } from 'react'
 import dealer from '../../img/dealer.png'
 import opponentImage from '../../img/opponent.png'
-import { suits, type Card, type Suit } from '../modules/chatTypes'
+import { suits, type Card, type Hand, type Suit } from '../modules/chatTypes'
 
-export function PlayingCard({ card }: { card: Card }) {
-  const suit = card[1] as Suit
-  return <span className={`pcard${suit === 'h' || suit === 'd' ? ' r' : ''}`}>{card[0]}<small>{suits[suit]}</small></span>
+export function PlayingCard({ card, rank }: { card: Card; rank?: never } | { card?: never; rank: string }) {
+  const suit = card?.[1] as Suit | undefined
+  const value = card?.[0] ?? rank
+  return (
+    <span className={`pcard${suit === 'h' || suit === 'd' ? ' r' : ''}`} title={suit ? undefined : 'Масть не указана'}>
+      {value === 'T' ? '10' : value}<small>{suit ? suits[suit] : '?'}</small>
+    </span>
+  )
+}
+
+export function HoleCards({ cards, holdingClass }: Pick<Hand, 'cards' | 'holdingClass'>) {
+  return cards.map((card, index) => {
+    if (card) return <PlayingCard key={index} card={card} />
+    const rank = holdingClass?.[index]
+    return rank ? <PlayingCard key={index} rank={rank} /> : <span key={index} className="slot" aria-hidden="true" />
+  })
 }
 
 interface Props {

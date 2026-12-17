@@ -60,6 +60,37 @@ class PokerBenchTests(unittest.TestCase):
         self.assertFalse(fresh.board)
         self.assertIsNone(fresh.pot)
 
+    def test_russian_ranks_and_suits_are_read_without_inventing_cards(self):
+        for wording, expected in (('туз 10', 'AT?'), ('У меня туз 10 одномастные', 'ATs'),
+                                  ('У меня туз и десятка разномастные', 'ATo'), ('У меня АК', 'AK?'),
+                                  ('У меня AQ', 'AQ?')):
+            with self.subTest(wording=wording):
+                parsed = parse(wording)
+                self.assertEqual(parsed.holding_class, expected)
+                self.assertFalse(parsed.holding)
+        self.assertFalse(parse('У меня 22 ББ').holding_class)
+        parsed = parse('У меня пиковый туз и десятка червей, на флопе дама треф, восьмёрка бубен и двойка пик')
+        self.assertEqual(parsed.holding, ('As', 'Th'))
+        self.assertEqual(parsed.board, ('Qc', '8d', '2s'))
+
+    def test_number_for_bank_does_not_pass_the_hand_to_the_model(self):
+        setup = 'У меня AKs на префлопе, я BB, соперник SB. Банк 3 ББ от малого и большого блайнда. Соперник сделал рейз 20 ББ.'
+        first = analyse(setup, [])
+        history = [{'role': 'assistant', 'content': first['answer']}]
+        rag = RAG(Mock(), LLM('http://localhost', 'test', 'mock-only'))
+        with patch.object(LLM, 'plan_turn') as planner, patch.object(LLM, 'answer') as model:
+            invalid = rag.ask('3', history=history, hand_state=first['hand_state'], raw_question='3')
+            self.assertIn('банк 3 бб меньше', invalid['answer'].lower())
+            self.assertEqual(invalid['hand_state']['holding_class'], 'AKs')
+            self.assertEqual(invalid['sources'], [])
+            history.append({'role': 'assistant', 'content': invalid['answer']})
+            accepted = rag.ask('22', history=history, hand_state=invalid['hand_state'], raw_question='22')
+            self.assertEqual((accepted['hand_state']['pot'], accepted['hand_state']['holding_class']), (22, 'AKs'))
+            self.assertTrue(accepted['sources'])
+            self.assertNotIn('AQ', accepted['answer'])
+            planner.assert_not_called()
+            model.assert_not_called()
+
     def test_first_action_uses_opening_rows_and_distinguishes_turn_from_no_action(self):
         prefix = 'У меня AKs на префлопе, я SB, соперник BB, банк 1.5 ББ. '
         for wording in ('Соперник пока ничего не делал', 'Я первым начинаю', 'Никто до меня не ставил'):

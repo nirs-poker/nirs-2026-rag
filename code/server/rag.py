@@ -11,7 +11,7 @@ from urllib.request import Request, urlopen
 from conversation import DEFAULT_STYLE, OFF_TOPIC, missing_game_evidence, contextual_query, resolve_followup, style_request, validate_style
 from retrieval import TOP_K
 from theory_answers import grounded_answer
-from pokerbench import PLAY, RESET, SHORT_PLAY, analyse, describes_table, load_hand, parse
+from pokerbench import PLAY, RESET, SHORT_PLAY, analyse, bank_clarification, describes_table, load_hand, parse
 
 REFUSAL = "В документах нет сведений, чтобы ответить на этот вопрос."
 SYSTEM = """Ты учебный помощник по техасскому холдему. Отвечай по-русски,
@@ -290,6 +290,14 @@ class RAG:
         current_text = raw_question if raw_question is not None else question
         if OFF_TOPIC.search(current_text) or OFF_TOPIC.search(question):
             return finish(refusal)
+        bank = bank_clarification(current_text, history)
+        if bank is not None:
+            if bank and raw_question is not None:
+                result = analyse(bank, history, active_hand)
+                if result is not None:
+                    return finish(result)
+            return finish({"status": "no_sources", "answer": "Уточните, что означает число: банк или размер ставки в ББ.",
+                           "sources": [], "retrieved": []})
         current = parse(current_text)
         describes_hand = describes_table(current_text, current)
         short = current_text.strip().rstrip('?!.,')

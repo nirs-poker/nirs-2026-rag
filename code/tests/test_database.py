@@ -343,14 +343,18 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(hand['steps'][0]['opponentAction'], 'Рейз 20 ББ')
         self.assertIn('банк в ББ после действия соперника', opening['message']['text'])
         self.assertIn('после действия соперника', send('Реши', hand['id'])['message']['text'])
+        invalid = send('3', hand['id'])
+        self.assertIn('Банк 3 ББ меньше указанной ставки 20 ББ.', invalid['message']['text'])
+        self.assertEqual(invalid['hand']['holdingClass'], 'AKs')
+        continued = send('22', hand['id'])
+        self.assertEqual(continued['hand']['steps'][0]['pot'], 22)
+        self.assertEqual(continued['hand']['holdingClass'], 'AKs')
+        self.assertTrue(continued['message']['sources'])
         refusal = send('Реши уравнение x + 2 = 4', hand['id'])
         self.assertEqual(refusal['message']['text'], 'Я отвечаю на вопросы по техасскому холдему.')
-        continued = send('Банк 22 ББ', hand['id'])
-        self.assertEqual(continued['hand']['steps'][0]['pot'], 22)
-        self.assertTrue(continued['message']['sources'])
         loaded = self.request('GET', chat_path)[1]
         self.assertEqual(loaded['selectedHandId'], hand['id'])
-        self.assertEqual(len(loaded['hands'][0]['messages']), 8)
+        self.assertEqual(len(loaded['hands'][0]['messages']), 10)
 
     def test_existing_chat_recovers_a_hand_older_than_recent_messages(self):
         from storage import Store

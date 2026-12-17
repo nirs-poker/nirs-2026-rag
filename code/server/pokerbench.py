@@ -22,8 +22,23 @@ RESET = re.compile(r"\b(?:новая раздача|другая раздача|
 FOLLOWUP = re.compile(r"^(?:а\s+если|а\s+на|а\s+теперь|теперь|а\s+банк|а\s+соперник)\b", re.I)
 PLAY = re.compile(r"\b(?:что\s+(?:мне\s+)?(?:делать|сыграть)|как\s+(?:мне\s+)?(?:играть|сыграть|поступить)|какой\s+(?:мой\s+)?ход|какое\s+мо[её]\s+действие|мо[её]\s+действие|стоит ли\s+(?:колл?|фолд|рейз|чек|став|уравн)\w*)", re.I)
 SHORT_PLAY = re.compile(r"(?:(?:я на (?:малом|большом) блайнде\s*,\s*)?реши(?:\s+(?:раздачу|ситуацию|на столе))?|разбери(?:\s+(?:раздачу|ситуацию|стол))?|вот такая ситуация[, ]+что делать|мне ходить|мо[её] слово|мой ход|как лучше сыграть)", re.I)
-HOLDING_CLASS = re.compile(r"\b(?:у меня|рука|держу|на руках|мои карты)\s*[:=]?\s*([AKQJT2-9АКДВТ])\s*([AKQJT2-9АКДВТ])(?:([so])\b|\s*[,–-]?\s*(одномаст\w*|разномаст\w*)\b|\b)", re.I)
 RANKS = str.maketrans("АКДВТ", "AKQJT")
+RANK_WORDS = dict(zip("туз король дама валет десятка девятка восьмёрка семёрка шестёрка пятёрка четвёрка тройка двойка".split(), "AKQJT98765432"))
+RANK_WORDS.update({word.replace('ё', 'е'): rank for word, rank in RANK_WORDS.items()})
+RANK = rf"(?:{'|'.join(RANK_WORDS)}|10|[AKQJT2-9АКДВТ])"
+RUSSIAN_SUITS = {'пик': 's', 'пики': 's', 'червей': 'h', 'червы': 'h', 'черви': 'h',
+                 'бубен': 'd', 'бубны': 'd', 'треф': 'c', 'трефы': 'c', 'крестей': 'c', 'крести': 'c'}
+SUIT_ADJECTIVES = {'пиков': 's', 'червов': 'h', 'бубнов': 'd', 'трефов': 'c', 'крестов': 'c'}
+SUIT_END = r"(?:ый|ая|ой|ое)"
+NAMED_CARD = re.compile(
+    rf"\b(?:(?P<adjective>{'|'.join(SUIT_ADJECTIVES)}){SUIT_END}\s+(?P<after>{RANK})\b"
+    rf"|(?P<before>{RANK})\s+(?P<suit>{'|'.join(RUSSIAN_SUITS)})\b|(?P<symbol_rank>{RANK})\s*(?P<symbol>[♣♦♥♠]))", re.I)
+HOLDING_PAIR = rf"({RANK})(?:\s*[-–,/]\s*|\s+и\s+|\s*)({RANK})(?:([so])\b|\s*[,–-]?\s*(одномаст\w*|разномаст\w*)\b|\b(?!\s*(?:бб|bb)\b))"
+HOLDING_CLASS = re.compile(rf"{HERO.pattern}{HOLDING_PAIR}", re.I)
+BARE_HOLDING = re.compile(HOLDING_PAIR, re.I)
+CARD_CONJUNCTION = re.compile(r"(?<=[0-9TJQKA][cdhs])\s+и\s+(?=(?:10|[2-9TJQKA])[cdhs](?!\w))", re.I)
+BARE_BANK = re.compile(r"(\d+(?:[.,]\d+)?)\s*(?:бб|bb)?[.!?]?", re.I)
+BANK_AFTER_ACTION = "Укажите текущий банк после действия соперника и перед вашим ходом."
 OPPONENT_NAME = r"(?:соперник|оппонент|другой игрок|второй игрок|он)"
 NO_ACTION = re.compile(
     rf"\b(?:{OPPONENT_NAME}\s+[^.!?,;]{{0,42}}?\b(?:не\s+(?:сходил\w*|ходил\w*|сделал\w*|делал\w*|действовал\w*|открыл\w*|успел\w*|ставил\w*)|без\s+действий)"
@@ -47,6 +62,21 @@ def cards(text):
 
 def number(value):
     return float(value.replace(",", "."))
+
+
+def rank_code(rank):
+    return RANK_WORDS.get(rank.lower(), rank.upper().translate(RANKS).replace('10', 'T'))
+
+
+def normalize_named_cards(text):
+    def card(match):
+        if match['adjective']:
+            return rank_code(match['after']) + SUIT_ADJECTIVES[match['adjective'].lower()]
+        if match['suit']:
+            return rank_code(match['before']) + RUSSIAN_SUITS[match['suit'].lower()]
+        return rank_code(match['symbol_rank']) + match['symbol'].translate(SUITS)
+
+    return CARD_CONJUNCTION.sub(' ', NAMED_CARD.sub(card, text))
 
 
 def action(text, preflop=False):
@@ -89,8 +119,12 @@ class Hand:
 def named_holding(text):
     match = HOLDING_CLASS.search(text)
     if not match:
+        match = BARE_HOLDING.fullmatch(text.strip().rstrip('?!.,'))
+    if not match:
         return ""
-    ranks = (match[1] + match[2]).upper().translate(RANKS)
+    ranks = rank_code(match[1]) + rank_code(match[2])
+    if not HERO.search(text) and ranks.isdigit() and not (match[3] or match[4]):
+        return ""
     suited = (match[3] or match[4] or "").lower()
     suffix = "s" if suited == "s" or suited.startswith("одномаст") else "o"
     if ranks[0] == ranks[1]:
@@ -105,6 +139,7 @@ def matches_holding(holding, kind):
 
 
 def parse(text):
+    text = normalize_named_cards(text)
     groups = list(CARD_GROUP.finditer(text))
     holding, board = (), ()
     for group in groups:
@@ -162,13 +197,16 @@ def merge(previous, current):
     board = current.board or previous.board
     if len(current.board) == 1 and changed and len(previous.board) + 1 == BOARD_SIZE.get(current.street):
         board = previous.board + current.board
-    return Hand(current.holding or previous.holding, board, current.street or previous.street,
+    holding = current.holding or previous.holding
+    if current.holding_class and holding and not matches_holding(holding, current.holding_class):
+        holding = ()
+    return Hand(holding, board, current.street or previous.street,
                 current.pot if changed or current.pot is not None or current.pot_before_move else previous.pot,
                 current.move if changed or current.move else previous.move,
                 current.position or previous.position,
                 current.line if changed or current.move or current.line else previous.line,
                 previous.unsupported or current.unsupported,
-                "" if current.holding else current.holding_class or previous.holding_class,
+                "" if holding else current.holding_class or previous.holding_class,
                 current.hero_seat or previous.hero_seat, current.opponent_seat or previous.opponent_seat,
                 current.hero_stack if current.hero_stack is not None else previous.hero_stack,
                 current.opponent_stack if current.opponent_stack is not None else previous.opponent_stack,
@@ -193,7 +231,7 @@ def new_description(question, hand):
 
 
 def describes_table(question, hand):
-    return bool((hand.holding or hand.holding_class) and HERO.search(question)
+    return bool((hand.holding or hand.holding_class) and (HERO.search(question) or named_holding(question))
                 or hand.board and hand.street
                 or hand.street and hand.position and (hand.move or PLAY.search(question)))
 
@@ -211,7 +249,7 @@ def situation(question, history, prior=None):
     prior = recover_hand(history) if prior is None else prior
     if RESET.search(question):
         return current
-    has_fields = bool(current.holding or current.board or current.pot is not None or current.move or current.line or current.position)
+    has_fields = bool(current.holding or current.holding_class or current.board or current.pot is not None or current.move or current.line or current.position)
     has_holding = prior.holding or prior.holding_class
     wants_move = PLAY.search(question) or SHORT_PLAY.fullmatch(question.strip().rstrip('?!.,'))
     if not (describes_table(question, current)
@@ -223,6 +261,17 @@ def situation(question, history, prior=None):
                                                    and matches_holding(current.holding, prior.holding_class)):
         return current
     return merge(prior, current)
+
+
+def bank_clarification(question, history):
+    amount = BARE_BANK.fullmatch(question.strip())
+    if not amount:
+        return None
+    last_reply = next((message['content'] for message in reversed(history) if message['role'] == 'assistant'), '')
+    if (re.fullmatch(r"Чтобы найти решение в PokerBench, уточните текущий банк в ББ(?: после действия соперника)?\.", last_reply)
+            or last_reply.endswith(BANK_AFTER_ACTION)):
+        return f"Банк {amount[1]} ББ"
+    return ""
 
 
 def signature(holding, board):
@@ -314,6 +363,8 @@ def analyse(question, history, prior=None):
         return reply("Эта база разбора предназначена для безлимитного техасского холдема.")
     if hand.move and hand.move[0] == "conflict":
         return reply("Уточните порядок действий: вы ходите первым или соперник уже сделал ход?")
+    if hand.pot is not None and hand.move and hand.move[0] in ('bet', 'raise') and hand.move[1] is not None and hand.pot < hand.move[1]:
+        return reply(f"Банк {hand.pot:g} ББ меньше указанной ставки {hand.move[1]:g} ББ. {BANK_AFTER_ACTION}")
     if len(set(hand.holding + hand.board)) != len(hand.holding + hand.board):
         return reply("Одна из карт указана дважды. Уточните карты руки и доски.", save_hand=False)
     missing = []

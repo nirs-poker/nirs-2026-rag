@@ -1,6 +1,6 @@
 import { Fragment } from 'react'
 import { cardLabel, formatBB, type Chat, type Hand, type Message } from '../modules/chatTypes'
-import { PlayingCard } from './PokerTable'
+import { HoleCards } from './PokerTable'
 
 function MessageList({ messages, onRetry }: { messages: Message[]; onRetry?: (message: Message) => void }) {
   return messages.map(message => (
@@ -50,7 +50,7 @@ function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
     >
       <summary className="hand-summary">
         <span className="hand-cards" role="img" aria-label={hand.holdingClass ?? hand.cards.map(card => card ? cardLabel(card) : 'Карта не указана').join(' ')}>
-          {hand.holdingClass || hand.cards.map((card, index) => card ? <PlayingCard key={index} card={card} /> : <span key={index} className="slot" aria-hidden="true" />)}
+          <HoleCards cards={hand.cards} holdingClass={hand.holdingClass} />
         </span>
         <span className="hand-summary-info">
           {hand.heroPosition && hand.opponentPosition ? `${hand.heroPosition} против ${hand.opponentPosition}` : 'Раздача'}

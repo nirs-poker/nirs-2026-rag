@@ -1,6 +1,6 @@
 import type { Ref } from 'react'
 import { formatBB, type Hand } from '../modules/chatTypes'
-import { PlayingCard, PokerTable } from './PokerTable'
+import { HoleCards, PokerTable } from './PokerTable'
 
 interface Props {
   hand: Hand
@@ -39,7 +39,7 @@ export function HandTable({ hand, sectionRef, onStep, onGoToHand }: Props) {
           {step.pot === null ? 'Банк не указан' : `Банк ${formatBB(step.pot)}`}
           {step.bigBlindInInitialBb !== undefined && ` · Блайнд ${step.bigBlindInInitialBb.toLocaleString('ru-RU')} нач. ББ`}
         </div>}
-        cards={hand.holdingClass ? <span>{hand.holdingClass}</span> : hand.cards.map((card, index) => card ? <PlayingCard key={index} card={card} /> : <span key={index} className="slot" aria-hidden="true" />)}
+        cards={<HoleCards cards={hand.cards} holdingClass={hand.holdingClass} />}
         hero={<div><b>{hand.heroPosition ? `Вы · ${hand.heroPosition}` : 'Вы'}</b><span>{step.hero}</span></div>}
         opponent={<div><b>{hand.opponentPosition ? `Соперник · ${hand.opponentPosition}` : 'Соперник'}</b><span>{[step.opponent, step.opponentAction].filter(Boolean).join(' · ')}</span></div>}
         dealerPosition={hand.heroPosition === 'BTN' ? 'hero' : hand.opponentPosition === 'BTN' ? 'opponent' : undefined}
