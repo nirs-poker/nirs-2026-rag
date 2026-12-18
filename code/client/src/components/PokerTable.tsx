@@ -2,6 +2,7 @@ import type { ReactNode } from 'react'
 import dealer from '../../img/dealer.png'
 import opponentImage from '../../img/opponent.png'
 import { suits, type Card, type Hand, type Rank, type Suit } from '../modules/chatTypes'
+import { ProfileAvatar } from './ProfileAvatar'
 
 export function PlayingCard({ card, rank, hideUnknown }: (
   { card: Card; rank?: never } | { card?: never; rank: string }
@@ -71,7 +72,7 @@ export function PokerTable({ board = [], boardRanks, renderBoardSlot, pot, cards
           <div className="hero-box" role="group" aria-label="Ваши карты">{cards}</div>
         </div>
         <div className="seat s-dealer"><img className="figure" src={dealer} alt="" /><div><b>Дилер</b></div></div>
-        <div className="seat s-hero hero"><span className="ava ava-me" aria-hidden="true">С</span>{hero}</div>
+        <div className="seat s-hero hero"><ProfileAvatar className="ava-me" />{hero}</div>
         <div className="seat s-opp"><img className="figure" src={opponentImage} alt="" />{opponent}</div>
       </div>
     </div>

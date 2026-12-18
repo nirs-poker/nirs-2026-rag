@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useAuth } from '../Auth'
 import type { Chat } from '../modules/chatTypes'
+import { ProfileAvatar } from './ProfileAvatar'
 
 interface Props {
   chats: Chat[]
@@ -40,7 +41,7 @@ export function ChatSidebar({ chats, activeId, onCreate, onOpen, onRename, onDel
         ))}
       </nav>
       <div className="profile">
-        <span className="avatar" aria-hidden="true">{auth.user?.name[0]}</span>
+        <ProfileAvatar />
         <div className="who"><div className="who-name">{auth.user?.name}</div><div className="who-mail">{auth.user?.email}</div></div>
         <button className="logout" onClick={() => void auth.logout().catch(e => setLogoutError(e.message))}>Выйти</button>
         {logoutError && <p role="alert">{logoutError}</p>}

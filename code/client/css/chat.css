@@ -175,12 +175,8 @@ aside { display: flex; flex-direction: column; min-height: 0; background: var(--
   box-shadow: 0 6px 14px rgba(0, 0, 0, .55), inset 0 1px 0 rgba(255, 255, 255, .1);
   color: #f1e3b8;
 }
-.ava {
-  width: 42px; height: 42px; flex-shrink: 0; border-radius: 50%;
-  display: grid; place-items: center;
-}
-/* Аватар аккаунта (как в профиле) */
-.ava-me { background: var(--gold); color: var(--rail); border: 2px solid #f1e3b8; font: 700 18px/1 Georgia, serif; }
+/* Аватар аккаунта в карточке игрока */
+.ava-me { width: 42px; height: 42px; display: grid; place-items: center; font-size: 18px; line-height: 1; }
 /* Фигурки дилера и соперника - без круга, целиком внутри таблички */
 .figure { width: 44px; height: 44px; flex-shrink: 0; object-fit: contain; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .45)); }
 .seat b { display: block; font-size: 13px; letter-spacing: .4px; color: #fff; }
@@ -215,8 +211,7 @@ aside { display: flex; flex-direction: column; min-height: 0; background: var(--
   .seat { gap: 6px; min-height: 44px; padding: 3px 10px 3px 4px; }
   .seat b { font-size: 11px; }
   .seat div span { font-size: 9px; }
-  .ava { width: 32px; height: 32px; }
-  .ava-me { font-size: 14px; }
+  .ava-me { width: 32px; height: 32px; font-size: 14px; }
   .figure { width: 34px; height: 34px; }
   .s-hero { left: 27%; }
   .s-opp { left: 73%; }
@@ -437,7 +432,7 @@ button:focus-visible, a:focus-visible, textarea:focus-visible, select:focus-visi
   .setup-pot label { gap: 2px; }
   .setup-pot input { width: 5ch; }
   .empty-table .seat { gap: 3px; padding-inline: 3px; }
-  .empty-table .seat :is(.ava, .figure) { width: 24px; height: 24px; }
+  .empty-table .seat :is(.ava-me, .figure) { width: 24px; height: 24px; }
 }
 @media (max-width: 360px) {
   .empty-table .street-name { font-size: 9px; }
