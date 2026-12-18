@@ -53,6 +53,31 @@ button.step-dot { padding: 0; cursor: pointer; }
 .hand-selection:disabled { visibility: hidden; }
 .hand-context { margin: 0 0 12px; color: #d6c8ac; overflow-wrap: anywhere; }
 .msg p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bot .shuffle-bubble { padding: 12px 20px; background: linear-gradient(150deg, #2c4c3b, #1b3125); }
+.shuffle-deck { position: relative; width: 96px; height: 53px; isolation: isolate; }
+.shuffle-card {
+  position: absolute; top: 4px; left: calc(50% - 15.5px);
+  width: 31px; height: 45px; border: 2px solid #eee6d4; border-radius: 4px;
+  background: repeating-linear-gradient(45deg, #7c2935 0 4px, #983e48 4px 7px);
+  box-shadow: 0 2px 5px #0005;
+  animation: shuffle-cards 3s ease-in-out infinite;
+}
+.shuffle-card::before { content: ''; position: absolute; inset: 3px; border: 1px solid #d5b87999; border-radius: 2px; }
+.shuffle-card::after { content: '♦'; position: absolute; inset: 0; display: grid; place-items: center; color: #e4c58e; font-size: 15px; }
+.shuffle-card:nth-child(2) { animation-delay: -1s; }
+.shuffle-card:nth-child(3) { animation-delay: -2s; }
+@keyframes shuffle-cards {
+  0%, 100% { transform: translate(-5px, 3px) rotate(-9deg); z-index: 1; }
+  33.33% { transform: rotate(0deg); z-index: 2; }
+  66.66% { transform: translate(5px, -3px) rotate(9deg); z-index: 3; }
+  79% { transform: translate(30px, -5px) rotate(23deg); z-index: 3; }
+  82% { transform: translate(30px, -5px) rotate(23deg); z-index: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shuffle-card { animation: none; }
+  .shuffle-card:nth-child(1) { transform: translateX(-6px) rotate(-12deg); }
+  .shuffle-card:nth-child(3) { transform: translateX(6px) rotate(12deg); }
+}
 .seat:not(:has(.setup-seat)) { max-width: 48%; }
 .seat:not(:has(.setup-seat)) div { min-width: 0; }
 .seat:not(:has(.setup-seat)) div span { overflow: hidden; text-overflow: ellipsis; }

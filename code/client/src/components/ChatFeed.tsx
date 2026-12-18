@@ -29,9 +29,22 @@ function MessageList({ messages, onRetry }: { messages: Message[]; onRetry?: (me
 
 const streetNames = { '': 'Улица не указана', preflop: 'Префлоп', flop: 'Флоп', turn: 'Тёрн', river: 'Ривер' }
 
-function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
+function ResponseLoading() {
+  return (
+    <div className="msg bot response-loading" role="status" aria-label="Ожидание ответа">
+      <div className="bubble shuffle-bubble">
+        <div className="shuffle-deck" aria-hidden="true">
+          <span className="shuffle-card" /><span className="shuffle-card" /><span className="shuffle-card" />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function HandThread({ hand, selected, pending, onSelect, onToggle, onRetry }: {
   hand: Hand
   selected: boolean
+  pending: boolean
   onSelect: () => void
   onToggle: (open: boolean) => void
   onRetry?: (message: Message) => void
@@ -67,14 +80,16 @@ function HandThread({ hand, selected, onSelect, onToggle, onRetry }: {
         {hand.setup?.actions && <p className="hand-context">{hand.setup.actions}</p>}
         {hand.setup && hand.setup.ante > 0 && <p className="hand-context">Анте {formatBB(hand.setup.ante)}</p>}
         <MessageList messages={hand.messages} onRetry={onRetry} />
+        {pending && <ResponseLoading />}
       </div>
     </details>
   )
 }
 
-export function ChatFeed({ chat, onSelect, onToggle, onRetry }: {
+export function ChatFeed({ chat, pendingHandId, onSelect, onToggle, onRetry }: {
   onRetry?: (message: Message, handId: string | null) => void
   chat: Chat
+  pendingHandId?: string | null
   onSelect: (id: string) => void
   onToggle: (id: string, open: boolean) => void
 }) {
@@ -95,6 +110,7 @@ export function ChatFeed({ chat, onSelect, onToggle, onRetry }: {
             <HandThread
               hand={hand}
               selected={chat.selectedHandId === hand.id}
+              pending={pendingHandId === hand.id}
               onSelect={() => onSelect(hand.id)}
               onToggle={open => onToggle(hand.id, open)}
               onRetry={onRetry && (message => onRetry(message, hand.id))}
@@ -102,6 +118,7 @@ export function ChatFeed({ chat, onSelect, onToggle, onRetry }: {
             <MessageList messages={messagesByHand.get(hand.id) ?? []} onRetry={onRetry && (message => onRetry(message, null))} />
           </Fragment>
         ))}
+        {pendingHandId === null && <ResponseLoading />}
       </div>
     </div>
   )

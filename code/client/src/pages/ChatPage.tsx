@@ -147,6 +147,7 @@ function ChatView({ chat, isNew, openVersion, onDraft }: {
           {olderError && <p role="alert">{olderError}</p>}
           <ChatFeed
             chat={chat}
+            pendingHandId={request?.pending ? request.pendingHandId ?? null : undefined}
             onRetry={(message, handId) => void dispatch(sendChatQuestion({ chatId: chat.id, handId, text: message.text, newChat: false, retryId: message.id }))}
             onSelect={chooseHand}
             onToggle={(id, open) => dispatch(setHandOpen({ chatId: chat.id, handId: id, open }))}

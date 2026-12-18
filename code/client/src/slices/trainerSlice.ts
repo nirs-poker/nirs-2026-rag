@@ -5,7 +5,7 @@ import { questionError } from '../modules/trainerApi'
 import type { TableState } from '../modules/tableQuestion'
 import { addMessage, createChat, deleteChat, hydrateChat, setDraft } from './chatsSlice'
 
-interface RequestState { pending: boolean; status: string; messageId?: string }
+interface RequestState { pending: boolean; status: string; messageId?: string; pendingHandId?: string | null }
 type TrainerState = Record<string, RequestState | undefined>
 interface ChatQuestion {
   chatId: string
@@ -83,7 +83,7 @@ const trainerSlice = createSlice({
   reducers: { resetTrainer() { return {} } },
   extraReducers: builder => {
     builder.addCase(sendChatQuestion.pending, (state, { meta }) => {
-      state[meta.arg.chatId] = { pending: true, status: 'Сохраняем вопрос и получаем ответ…', messageId: meta.arg.retryId }
+      state[meta.arg.chatId] = { pending: true, status: 'Сохраняем вопрос и получаем ответ…', messageId: meta.arg.retryId, pendingHandId: meta.arg.handId }
     }).addCase(sendChatQuestion.fulfilled, (state, { meta, payload }) => {
       if (state[meta.arg.chatId]) state[meta.arg.chatId] = { ...payload, pending: false }
     }).addCase(sendChatQuestion.rejected, (state, { meta, payload }) => {
